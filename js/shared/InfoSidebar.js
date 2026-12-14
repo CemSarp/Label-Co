@@ -1,24 +1,22 @@
-// Information Sidebar — collapsible left sidebar with 8 data panels
+// Operations Telemetry Sidebar — Collapsible charcoal rail with 8 structured panels
 function InfoSidebar({ gameState, isExpanded, onToggle }) {
-    const [activePanel, setActivePanel] = useState(null);
+    const [activePanel, setActivePanel] = useState('overview');
 
     const panels = [
-        { id: 'overview', icon: '🏢', label: 'Company' },
-        { id: 'inventory', icon: '📦', label: 'Inventory' },
-        { id: 'demand', icon: '📈', label: 'Demand' },
-        { id: 'production', icon: '🏭', label: 'Production' },
-        { id: 'supply', icon: '🚚', label: 'Supply' },
-        { id: 'delivery', icon: '📍', label: 'Delivery' },
-        { id: 'crisis', icon: '⚡', label: 'Crises' },
-        { id: 'investment', icon: '💎', label: 'Invest' }
+        { id: 'overview', icon: 'building', label: 'Company' },
+        { id: 'inventory', icon: 'box', label: 'Inventory' },
+        { id: 'demand', icon: 'trendingUp', label: 'Demand' },
+        { id: 'production', icon: 'factory', label: 'Production' },
+        { id: 'supply', icon: 'shoppingCart', label: 'Supply' },
+        { id: 'delivery', icon: 'truck', label: 'Delivery' },
+        { id: 'crisis', icon: 'zap', label: 'Crises' },
+        { id: 'investment', icon: 'award', label: 'Invest' }
     ];
 
     const handlePanelClick = (panelId) => {
         if (!isExpanded) {
             onToggle();
             setActivePanel(panelId);
-        } else if (activePanel === panelId) {
-            setActivePanel(null);
         } else {
             setActivePanel(panelId);
         }
@@ -43,101 +41,138 @@ function InfoSidebar({ gameState, isExpanded, onToggle }) {
             case 'investment':
                 return <InvestmentPanel gameState={gameState} />;
             default:
-                return (
-                    <div className="p-4 text-center text-gray-400 text-sm">
-                        Select a panel to view details
-                    </div>
-                );
+                return null;
         }
     };
 
+    const crisisCount = (gameState.crisisLog || []).length;
+
     return (
-        <div
-            className={`fixed left-0 top-0 h-full bg-white shadow-xl z-40 transition-all duration-300 flex flex-col ${
-                isExpanded ? 'w-80' : 'w-12'
+        <aside
+            aria-label="Company telemetry"
+            className={`no-print hidden md:flex fixed left-0 top-0 h-full bg-[#1C1B18] text-[#F4F1EA] z-40 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] border-r border-white/10 ${
+                isExpanded ? 'w-72' : 'w-14'
             }`}
         >
-            {/* Toggle Button */}
-            <button
-                onClick={onToggle}
-                className="w-full py-3 text-center bg-gray-800 text-white hover:bg-gray-700 transition-colors text-sm font-bold"
-            >
-                {isExpanded ? '◀ Info' : '▶'}
-            </button>
+            {/* Primary Icon Rail */}
+            <div className="w-14 shrink-0 flex flex-col border-r border-white/10">
+                <button
+                    type="button"
+                    onClick={onToggle}
+                    title={isExpanded ? 'Collapse telemetry' : 'Expand telemetry'}
+                    className="h-14 flex items-center justify-center text-[#D8D1C4] hover:text-white hover:bg-white/5 transition-colors border-b border-white/10"
+                >
+                    <Icon name={isExpanded ? 'chevronLeft' : 'chevronRight'} size={18} />
+                </button>
 
-            {/* Panel Icons */}
-            <div className={`flex flex-col ${isExpanded ? 'border-r border-gray-200' : ''}`}>
-                {panels.map(panel => (
-                    <button
-                        key={panel.id}
-                        onClick={() => handlePanelClick(panel.id)}
-                        title={panel.label}
-                        className={`py-2 px-1 text-center transition-all border-b border-gray-100 ${
-                            activePanel === panel.id && isExpanded
-                                ? 'bg-purple-50 border-l-4 border-l-purple-500'
-                                : 'hover:bg-gray-50 border-l-4 border-l-transparent'
-                        }`}
-                    >
-                        <span className="text-lg">{panel.icon}</span>
-                        {isExpanded && (
-                            <span className="ml-2 text-xs font-medium text-gray-700">{panel.label}</span>
-                        )}
-                    </button>
-                ))}
+                <nav className="flex-1 py-2 px-1.5 flex flex-col gap-1">
+                    {panels.map((panel) => {
+                        const isActive = isExpanded && activePanel === panel.id;
+                        return (
+                            <button
+                                key={panel.id}
+                                type="button"
+                                onClick={() => handlePanelClick(panel.id)}
+                                title={panel.label}
+                                className={`relative h-10 w-full rounded-lg flex items-center justify-center transition-colors ${
+                                    isActive
+                                        ? 'bg-[#C84B24] text-white'
+                                        : 'text-[#A69F93] hover:text-[#F4F1EA] hover:bg-white/5'
+                                }`}
+                            >
+                                <Icon name={panel.icon} size={18} />
+                                {panel.id === 'crisis' && crisisCount > 0 && !isActive && (
+                                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#E5484D]"></span>
+                                )}
+                            </button>
+                        );
+                    })}
+                </nav>
+
+                <div className="p-2 border-t border-white/10 text-center">
+                    <span className="font-mono text-[11px] text-[#A69F93] tabular-nums">
+                        R{gameState.currentTurn}
+                    </span>
+                </div>
             </div>
 
-            {/* Panel Content */}
+            {/* Detail Drawer */}
             {isExpanded && (
-                <div className="flex-1 overflow-y-auto border-t border-gray-200">
-                    {renderPanelContent()}
+                <div className="flex-1 min-w-0 flex flex-col bg-[#24231F] overflow-hidden">
+                    <div className="h-14 px-4 flex items-center justify-between border-b border-white/10">
+                        <span className="text-sm font-medium text-[#F4F1EA]">
+                            {panels.find((p) => p.id === activePanel)?.label || 'Telemetry'}
+                        </span>
+                        <span className="font-mono text-xs text-[#A69F93] tabular-nums">
+                            {formatRoundShort(gameState.currentTurn)} / {getGameTotalTurns(gameState)}
+                        </span>
+                    </div>
+                    <div className="flex-1 overflow-y-auto p-4">
+                        {renderPanelContent()}
+                    </div>
                 </div>
             )}
+        </aside>
+    );
+}
+
+function SidebarMetric({ label, value, tone = 'neutral' }) {
+    const valueClass =
+        tone === 'positive' ? 'text-[#4CC38A]' :
+        tone === 'negative' ? 'text-[#F26D68]' :
+        tone === 'warning' ? 'text-[#E8A44C]' :
+        'text-[#F4F1EA]';
+
+    return (
+        <div className="p-3 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+            <p className="text-xs text-[#A69F93]">{label}</p>
+            <p className={`text-base font-medium font-mono tabular-nums mt-0.5 ${valueClass}`}>
+                {value}
+            </p>
         </div>
     );
 }
 
-// Panel Components
 function OverviewPanel({ gameState }) {
     const f = gameState.financials;
     const totalRevenue = f.revenueHistory.reduce((sum, r) => sum + r.total, 0);
     const totalCosts = f.costHistory.reduce((sum, c) => sum + c.total, 0);
+    const delta = f.netWorth - 100000;
 
     return (
-        <div className="p-3 space-y-3">
-            <h4 className="text-sm font-bold text-gray-800">Company Overview</h4>
-            <div className={`p-3 rounded-lg text-center ${f.netWorth >= 100000 ? 'bg-green-50' : 'bg-red-50'}`}>
-                <p className="text-xs text-gray-500">Net Worth</p>
-                <p className={`text-2xl font-bold ${f.netWorth >= 100000 ? 'text-green-600' : 'text-red-600'}`}>
+        <div className="space-y-3">
+            <div className="p-3.5 rounded-xl bg-white/[0.05] border border-white/10">
+                <p className="text-xs text-[#A69F93]">Company net worth</p>
+                <p className={`text-2xl font-medium font-mono tabular-nums mt-1 ${f.netWorth >= 100000 ? 'text-[#4CC38A]' : 'text-[#F26D68]'}`}>
                     ₺{f.netWorth.toLocaleString()}
                 </p>
+                <p className="text-xs font-mono tabular-nums text-[#A69F93] mt-1">
+                    {delta >= 0 ? '+' : ''}₺{delta.toLocaleString()} vs start
+                </p>
             </div>
+
             <div className="grid grid-cols-2 gap-2">
-                <div className="p-2 bg-green-50 rounded text-center">
-                    <p className="text-[10px] text-gray-500">Revenue</p>
-                    <p className="text-sm font-bold text-green-600">₺{totalRevenue.toLocaleString()}</p>
-                </div>
-                <div className="p-2 bg-red-50 rounded text-center">
-                    <p className="text-[10px] text-gray-500">Costs</p>
-                    <p className="text-sm font-bold text-red-600">₺{totalCosts.toLocaleString()}</p>
-                </div>
+                <SidebarMetric label="Revenue" value={`₺${totalRevenue.toLocaleString()}`} tone="positive" />
+                <SidebarMetric label="Costs" value={`₺${totalCosts.toLocaleString()}`} tone="negative" />
             </div>
-            {/* Mini net worth chart */}
+
             {f.netWorthHistory.length > 1 && (
-                <div className="mt-2">
-                    <p className="text-[10px] text-gray-500 mb-1">Net Worth Trend</p>
+                <div className="p-3 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+                    <p className="text-xs text-[#A69F93] mb-2">Net worth trend</p>
                     <div className="flex items-end gap-1 h-16">
-                        {f.netWorthHistory.slice(-10).map((h, i) => {
-                            const vals = f.netWorthHistory.slice(-10).map(x => x.netWorth);
+                        {f.netWorthHistory.slice(-10).map((h, i, arr) => {
+                            const vals = arr.map((x) => x.netWorth);
                             const min = Math.min(...vals);
                             const max = Math.max(...vals);
                             const range = max - min || 1;
-                            const height = 10 + ((h.netWorth - min) / range) * 50;
+                            const height = 10 + ((h.netWorth - min) / range) * 48;
                             return (
                                 <div key={i} className="flex-1 flex flex-col items-center justify-end">
                                     <div
-                                        className={`w-full rounded-t ${h.netWorth >= 100000 ? 'bg-green-400' : 'bg-red-400'}`}
+                                        title={`Round ${h.turn}: ₺${h.netWorth.toLocaleString()}`}
+                                        className={`w-full rounded-t-sm ${h.netWorth >= 100000 ? 'bg-[#4CC38A]' : 'bg-[#F26D68]'}`}
                                         style={{ height: `${height}px` }}
-                                    ></div>
+                                    />
                                 </div>
                             );
                         })}
@@ -149,48 +184,55 @@ function OverviewPanel({ gameState }) {
 }
 
 function InventoryPanel({ gameState }) {
-    const boxes = gameState.inventory.boxes;
-    const labels = gameState.inventory.labels;
-    const finished = gameState.inventory.finishedProducts;
+    const { boxes, labels, finishedProducts } = gameState.inventory;
     const warehouseCap = gameState.purchasing.warehouseCapacity;
     const totalMaterials = boxes + labels;
+    const fillPct = Math.min(100, Math.round((totalMaterials / Math.max(1, warehouseCap)) * 100));
+    const isOverflow = totalMaterials > warehouseCap;
 
     return (
-        <div className="p-3 space-y-3">
-            <h4 className="text-sm font-bold text-gray-800">Inventory Monitor</h4>
+        <div className="space-y-3">
             <div className="space-y-2">
-                <div className="p-2 bg-amber-50 rounded flex justify-between">
-                    <span className="text-xs text-gray-600">📦 Boxes</span>
-                    <span className="text-sm font-bold text-amber-700">{boxes}</span>
+                <div className="flex items-center justify-between p-2.5 rounded-lg bg-white/[0.04] border border-white/[0.06] text-xs">
+                    <span className="text-[#D8D1C4] flex items-center gap-2">
+                        <Icon name="box" size={14} className="text-[#E8A44C]" /> Boxes
+                    </span>
+                    <span className="font-mono font-medium tabular-nums">{boxes.toLocaleString()}</span>
                 </div>
-                <div className="p-2 bg-blue-50 rounded flex justify-between">
-                    <span className="text-xs text-gray-600">🏷️ Labels</span>
-                    <span className="text-sm font-bold text-blue-700">{labels}</span>
+                <div className="flex items-center justify-between p-2.5 rounded-lg bg-white/[0.04] border border-white/[0.06] text-xs">
+                    <span className="text-[#D8D1C4] flex items-center gap-2">
+                        <Icon name="tag" size={14} className="text-[#6BA4E8]" /> Labels
+                    </span>
+                    <span className="font-mono font-medium tabular-nums">{labels.toLocaleString()}</span>
                 </div>
-                <div className="p-2 bg-green-50 rounded flex justify-between">
-                    <span className="text-xs text-gray-600">✅ Finished</span>
-                    <span className="text-sm font-bold text-green-700">{finished}</span>
+                <div className="flex items-center justify-between p-2.5 rounded-lg bg-white/[0.04] border border-white/[0.06] text-xs">
+                    <span className="text-[#D8D1C4] flex items-center gap-2">
+                        <Icon name="checkCircle" size={14} className="text-[#4CC38A]" /> Finished goods
+                    </span>
+                    <span className="font-mono font-medium tabular-nums">{finishedProducts.toLocaleString()}</span>
                 </div>
             </div>
-            <div className="p-2 bg-gray-50 rounded">
-                <div className="flex justify-between text-xs mb-1">
-                    <span>Warehouse</span>
-                    <span className={totalMaterials > warehouseCap ? 'text-red-600 font-bold' : ''}>
-                        {totalMaterials} / {warehouseCap}
+
+            <div className="p-3 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+                <div className="flex justify-between text-xs mb-1.5">
+                    <span className="text-[#A69F93]">Warehouse load</span>
+                    <span className={`font-mono tabular-nums ${isOverflow ? 'text-[#F26D68]' : 'text-[#F4F1EA]'}`}>
+                        {totalMaterials.toLocaleString()} / {warehouseCap.toLocaleString()}
                     </span>
                 </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
+                <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
                     <div
-                        className={`h-2 rounded-full ${totalMaterials > warehouseCap ? 'bg-red-500' : 'bg-blue-500'}`}
-                        style={{ width: `${Math.min(100, (totalMaterials / warehouseCap) * 100)}%` }}
-                    ></div>
+                        className={`h-full rounded-full ${isOverflow ? 'bg-[#F26D68]' : 'bg-[#C84B24]'}`}
+                        style={{ width: `${fillPct}%` }}
+                    />
                 </div>
             </div>
+
             {(boxes < 200 || labels < 200) && (
-                <div className="p-2 bg-red-50 rounded border border-red-200">
-                    <p className="text-[10px] text-red-600 font-bold">Low Stock Alert!</p>
-                    {boxes < 200 && <p className="text-[10px] text-red-500">Boxes critically low</p>}
-                    {labels < 200 && <p className="text-[10px] text-red-500">Labels critically low</p>}
+                <div className="p-3 rounded-lg bg-[#C23B32]/15 border border-[#C23B32]/30 text-xs text-[#F5B5B0]">
+                    <p className="font-medium text-white">Low raw material stock</p>
+                    {boxes < 200 && <p className="mt-0.5">Boxes below 200 units</p>}
+                    {labels < 200 && <p className="mt-0.5">Labels below 200 units</p>}
                 </div>
             )}
         </div>
@@ -200,44 +242,46 @@ function InventoryPanel({ gameState }) {
 function DemandPanel({ gameState }) {
     const sd = gameState.salesData;
     return (
-        <div className="p-3 space-y-3">
-            <h4 className="text-sm font-bold text-gray-800">Demand Intelligence</h4>
-            {sd.forecastHistory.length > 0 ? (
-                <div className="space-y-2">
-                    {sd.forecastHistory.slice(-5).reverse().map((h, i) => (
-                        <div key={i} className="p-2 bg-gray-50 rounded text-xs">
+        <div className="space-y-3">
+            <SidebarMetric
+                label="Current round forecast"
+                value={`${(gameState.currentDemandForecast || gameState.systemRequirement).toLocaleString()} units`}
+            />
+            {gameState.nextDemandForecast && (
+                <SidebarMetric
+                    label={`Pending Round ${gameState.currentTurn + 1} forecast`}
+                    value={`${gameState.nextDemandForecast.toLocaleString()} units`}
+                    tone="positive"
+                />
+            )}
+
+            <div className="space-y-1.5">
+                <p className="text-xs text-[#A69F93]">Recent accuracy</p>
+                {sd.forecastHistory.length > 0 ? (
+                    sd.forecastHistory.slice(-5).reverse().map((h, i) => (
+                        <div key={i} className="p-2.5 rounded-lg bg-white/[0.04] border border-white/[0.06] text-xs">
                             <div className="flex justify-between mb-1">
-                                <span className="font-medium">Round {h.turn}</span>
-                                <span className={`font-bold ${h.accuracy >= 0.9 ? 'text-green-600' : h.accuracy >= 0.8 ? 'text-yellow-600' : 'text-red-600'}`}>
+                                <span className="font-mono text-[#D8D1C4]">Round {h.turn}</span>
+                                <span className={`font-mono font-medium tabular-nums ${h.accuracy >= 0.9 ? 'text-[#4CC38A]' : h.accuracy >= 0.75 ? 'text-[#E8A44C]' : 'text-[#F26D68]'}`}>
                                     {(h.accuracy * 100).toFixed(0)}%
                                 </span>
                             </div>
-                            <div className="flex justify-between text-gray-500">
-                                <span>Forecast: {h.forecast}</span>
-                                <span>Actual: {h.actualDemand}</span>
+                            <div className="flex justify-between text-[#A69F93] font-mono tabular-nums">
+                                <span>Est {h.forecast.toLocaleString()}</span>
+                                <span>Act {h.actualDemand.toLocaleString()}</span>
                             </div>
                         </div>
-                    ))}
-                </div>
-            ) : (
-                <p className="text-xs text-gray-400">No forecast data yet</p>
-            )}
-            <div className="p-2 bg-blue-50 rounded">
-                <p className="text-[10px] text-gray-500">Current Demand Target</p>
-                <p className="text-lg font-bold text-blue-600">{gameState.currentDemandForecast || gameState.systemRequirement}</p>
+                    ))
+                ) : (
+                    <p className="text-xs text-[#7A746A]">No resolved rounds yet</p>
+                )}
             </div>
-            {gameState.nextDemandForecast && (
-                <div className="p-2 bg-green-50 rounded">
-                    <p className="text-[10px] text-gray-500">Next Forecast</p>
-                    <p className="text-lg font-bold text-green-600">{gameState.nextDemandForecast}</p>
-                </div>
-            )}
         </div>
     );
 }
 
 function ProductionPanel({ gameState }) {
-    const history = gameState.history.filter(h => h.turn > 0);
+    const history = gameState.history.filter((h) => h.turn > 0);
     const avgEff = history.length > 0
         ? history.reduce((sum, h) => sum + h.efficiency, 0) / history.length
         : 0;
@@ -245,50 +289,37 @@ function ProductionPanel({ gameState }) {
     const totalScrap = history.reduce((sum, h) => sum + h.scrap, 0);
 
     return (
-        <div className="p-3 space-y-3">
-            <h4 className="text-sm font-bold text-gray-800">Production Status</h4>
+        <div className="space-y-3">
             <div className="grid grid-cols-2 gap-2">
-                <div className="p-2 bg-purple-50 rounded text-center">
-                    <p className="text-[10px] text-gray-500">Capacity</p>
-                    <p className="text-sm font-bold text-purple-600">{gameState.capacity}</p>
-                </div>
-                <div className="p-2 bg-blue-50 rounded text-center">
-                    <p className="text-[10px] text-gray-500">Avg Efficiency</p>
-                    <p className="text-sm font-bold text-blue-600">{(avgEff * 100).toFixed(1)}%</p>
-                </div>
+                <SidebarMetric label="Capacity" value={gameState.capacity.toLocaleString()} />
+                <SidebarMetric label="Avg efficiency" value={`${(avgEff * 100).toFixed(1)}%`} />
+                <SidebarMetric label="Total output" value={totalProd.toLocaleString()} tone="positive" />
+                <SidebarMetric label="Total scrap" value={totalScrap.toLocaleString()} tone={totalScrap > 0 ? 'negative' : 'neutral'} />
             </div>
-            <div className="grid grid-cols-2 gap-2">
-                <div className="p-2 bg-green-50 rounded text-center">
-                    <p className="text-[10px] text-gray-500">Total Output</p>
-                    <p className="text-sm font-bold text-green-600">{totalProd}</p>
-                </div>
-                <div className="p-2 bg-red-50 rounded text-center">
-                    <p className="text-[10px] text-gray-500">Total Scrap</p>
-                    <p className="text-sm font-bold text-red-600">{totalScrap}</p>
-                </div>
-            </div>
-            {gameState.productionMRP && (
-                <div className="p-2 bg-purple-50 rounded">
-                    <p className="text-[10px] text-gray-500">Next Production Goal</p>
-                    <p className="text-sm font-bold text-purple-600">
-                        {gameState.productionMRP.mpsQuantity} units for R{gameState.productionMRP.targetTurn}
-                    </p>
-                </div>
+
+            {gameState.productionMRP && gameState.productionMRP.mpsQuantity > 0 && (
+                <SidebarMetric
+                    label={`Saved goal (Round ${gameState.productionMRP.targetTurn})`}
+                    value={`${gameState.productionMRP.mpsQuantity.toLocaleString()} units`}
+                    tone="warning"
+                />
             )}
-            {/* Mini efficiency bars */}
+
             {history.length > 0 && (
-                <div className="space-y-1">
-                    <p className="text-[10px] text-gray-500">Recent Rounds</p>
+                <div className="space-y-1.5">
+                    <p className="text-xs text-[#A69F93]">Recent efficiency</p>
                     {history.slice(-5).map((h, i) => (
-                        <div key={i} className="flex items-center gap-1">
-                            <span className="text-[10px] w-6 text-gray-500">R{h.turn}</span>
-                            <div className="flex-1 bg-gray-200 rounded-full h-2">
+                        <div key={i} className="flex items-center gap-2 text-xs">
+                            <span className="font-mono text-[#A69F93] w-7">R{h.turn}</span>
+                            <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
                                 <div
-                                    className={`h-2 rounded-full ${h.efficiency >= 0.8 ? 'bg-green-500' : h.efficiency >= 0.6 ? 'bg-yellow-500' : 'bg-red-500'}`}
-                                    style={{ width: `${h.efficiency * 100}%` }}
-                                ></div>
+                                    className="h-full rounded-full bg-[#4CC38A]"
+                                    style={{ width: `${Math.min(100, h.efficiency * 100)}%` }}
+                                />
                             </div>
-                            <span className="text-[10px] w-8 text-right font-bold">{(h.efficiency * 100).toFixed(0)}%</span>
+                            <span className="font-mono tabular-nums w-9 text-right text-[#D8D1C4]">
+                                {(h.efficiency * 100).toFixed(0)}%
+                            </span>
                         </div>
                     ))}
                 </div>
@@ -299,42 +330,48 @@ function ProductionPanel({ gameState }) {
 
 function SupplyPanel({ gameState }) {
     const pending = gameState.purchasing.pendingOrders || [];
-    const arriving = pending.filter(o => o.arrivalTurn <= gameState.currentTurn);
-    const inTransit = pending.filter(o => o.arrivalTurn > gameState.currentTurn);
+    const arrived = gameState.purchasing.arrivedThisTurn || [];
 
     return (
-        <div className="p-3 space-y-3">
-            <h4 className="text-sm font-bold text-gray-800">Supply Pipeline</h4>
-            {arriving.length > 0 && (
-                <div>
-                    <p className="text-[10px] text-green-600 font-bold mb-1">Arriving This Round</p>
-                    {arriving.map((o, i) => (
-                        <div key={i} className="p-2 bg-green-50 rounded text-xs mb-1">
-                            <span className="font-medium">{o.supplierName}</span>
-                            <span className="text-gray-500 ml-1">
-                                {o.boxes > 0 && `📦${o.boxes}`}
-                                {o.labels > 0 && ` 🏷️${o.labels}`}
-                            </span>
+        <div className="space-y-3">
+            <SidebarMetric
+                label="Cumulative spend"
+                value={`₺${Math.round(gameState.purchasing.totalCost).toLocaleString()}`}
+            />
+
+            {arrived.length > 0 && (
+                <div className="space-y-1.5">
+                    <p className="text-xs text-[#4CC38A]">Arrived this round</p>
+                    {arrived.map((o, i) => (
+                        <div key={i} className="p-2.5 rounded-lg bg-[#4CC38A]/10 border border-[#4CC38A]/20 text-xs">
+                            <p className="font-medium text-[#F4F1EA]">{o.supplierName}</p>
+                            <p className="font-mono text-[#A69F93] mt-0.5 tabular-nums">
+                                {o.boxes > 0 ? `${o.boxes.toLocaleString()} boxes` : ''}
+                                {o.boxes > 0 && o.labels > 0 ? ' · ' : ''}
+                                {o.labels > 0 ? `${o.labels.toLocaleString()} labels` : ''}
+                            </p>
                         </div>
                     ))}
                 </div>
             )}
-            {inTransit.length > 0 ? (
-                <div>
-                    <p className="text-[10px] text-orange-600 font-bold mb-1">In Transit ({inTransit.length})</p>
-                    {inTransit.map((o, i) => (
-                        <div key={i} className="p-2 bg-orange-50 rounded text-xs mb-1 flex justify-between">
-                            <span>{o.supplierName}</span>
-                            <span className="text-orange-600">R{o.arrivalTurn}</span>
+
+            <div className="space-y-1.5">
+                <p className="text-xs text-[#A69F93]">In transit ({pending.length})</p>
+                {pending.length > 0 ? (
+                    pending.map((o, i) => (
+                        <div key={i} className="p-2.5 rounded-lg bg-white/[0.04] border border-white/[0.06] text-xs flex justify-between items-center">
+                            <div className="min-w-0">
+                                <p className="text-[#F4F1EA] truncate">{o.supplierName}</p>
+                                <p className="font-mono text-[#A69F93] text-[11px] tabular-nums">
+                                    {o.boxes > 0 ? `${o.boxes.toLocaleString()} box` : `${o.labels.toLocaleString()} lbl`}
+                                </p>
+                            </div>
+                            <span className="font-mono text-xs text-[#E8A44C] shrink-0">R{o.arrivalTurn}</span>
                         </div>
-                    ))}
-                </div>
-            ) : arriving.length === 0 && (
-                <p className="text-xs text-gray-400">No pending orders</p>
-            )}
-            <div className="p-2 bg-gray-50 rounded">
-                <p className="text-[10px] text-gray-500">Total Purchasing Cost</p>
-                <p className="text-sm font-bold text-purple-600">₺{gameState.purchasing.totalCost.toLocaleString()}</p>
+                    ))
+                ) : (
+                    <p className="text-xs text-[#7A746A]">No shipments in transit</p>
+                )}
             </div>
         </div>
     );
@@ -342,62 +379,58 @@ function SupplyPanel({ gameState }) {
 
 function DeliveryPanel({ gameState }) {
     const history = gameState.logistics.history;
+    const avgEff = history.length > 0
+        ? (history.reduce((s, h) => s + h.efficiency, 0) / history.length) * 100
+        : 0;
+
     return (
-        <div className="p-3 space-y-3">
-            <h4 className="text-sm font-bold text-gray-800">Delivery Performance</h4>
+        <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+                <SidebarMetric label="Total cost" value={`₺${Math.round(gameState.logistics.totalCost).toLocaleString()}`} />
+                <SidebarMetric label="Avg efficiency" value={history.length > 0 ? `${avgEff.toFixed(0)}%` : '—'} tone="positive" />
+            </div>
+
+            <SidebarMetric
+                label="Owned fleet"
+                value={`${(gameState.logistics.ownedFleet || []).length} trucks`}
+            />
+
             {history.length > 0 ? (
-                <>
-                    <div className="grid grid-cols-2 gap-2">
-                        <div className="p-2 bg-blue-50 rounded text-center">
-                            <p className="text-[10px] text-gray-500">Total Cost</p>
-                            <p className="text-sm font-bold text-blue-600">₺{gameState.logistics.totalCost.toLocaleString()}</p>
+                <div className="space-y-1.5">
+                    <p className="text-xs text-[#A69F93]">Recent dispatches</p>
+                    {history.slice(-5).reverse().map((h, i) => (
+                        <div key={i} className="p-2.5 rounded-lg bg-white/[0.04] border border-white/[0.06] text-xs flex justify-between font-mono tabular-nums">
+                            <span className="text-[#A69F93]">R{h.turn}</span>
+                            <span className="text-[#F4F1EA]">₺{Math.round(h.transportCost).toLocaleString()}</span>
+                            <span className="text-[#4CC38A]">{(h.efficiency * 100).toFixed(0)}%</span>
                         </div>
-                        <div className="p-2 bg-green-50 rounded text-center">
-                            <p className="text-[10px] text-gray-500">Avg Efficiency</p>
-                            <p className="text-sm font-bold text-green-600">
-                                {(history.reduce((s, h) => s + h.efficiency, 0) / history.length * 100).toFixed(0)}%
-                            </p>
-                        </div>
-                    </div>
-                    <div className="space-y-1">
-                        {history.slice(-5).reverse().map((h, i) => (
-                            <div key={i} className="p-2 bg-gray-50 rounded text-xs flex justify-between">
-                                <span>Round {h.turn}</span>
-                                <span>₺{h.transportCost.toLocaleString()}</span>
-                                <span className={`font-bold ${h.efficiency >= 0.8 ? 'text-green-600' : 'text-yellow-600'}`}>
-                                    {(h.efficiency * 100).toFixed(0)}%
-                                </span>
-                            </div>
-                        ))}
-                    </div>
-                </>
+                    ))}
+                </div>
             ) : (
-                <p className="text-xs text-gray-400">No delivery data yet</p>
+                <p className="text-xs text-[#7A746A]">No dispatches yet</p>
             )}
         </div>
     );
 }
 
 function CrisisPanel({ gameState }) {
-    const crises = gameState.crisisLog;
+    const crises = gameState.crisisLog || [];
     return (
-        <div className="p-3 space-y-3">
-            <h4 className="text-sm font-bold text-gray-800">Crisis Log</h4>
+        <div className="space-y-2">
             {crises.length > 0 ? (
-                <div className="space-y-2 max-h-64 overflow-y-auto">
-                    {[...crises].reverse().map((c, i) => (
-                        <div key={i} className="p-2 bg-red-50 rounded border-l-3 border-red-400">
-                            <div className="flex justify-between text-xs mb-1">
-                                <span className="font-bold text-red-700">R{c.turn} - {c.role}</span>
-                            </div>
-                            <p className="text-xs font-medium text-gray-800">{c.crisis.name}</p>
-                            <p className="text-[10px] text-gray-600">{c.crisis.effect}</p>
+                [...crises].reverse().map((c, i) => (
+                    <div key={i} className="p-3 rounded-lg bg-[#C23B32]/15 border border-[#C23B32]/30 text-xs">
+                        <div className="flex justify-between font-mono text-[#F5B5B0] mb-1">
+                            <span>Round {c.turn}</span>
+                            <span>{c.role}</span>
                         </div>
-                    ))}
-                </div>
+                        <p className="font-medium text-white">{c.crisis.name}</p>
+                        <p className="text-[#D8D1C4] mt-0.5">{c.crisis.effect}</p>
+                    </div>
+                ))
             ) : (
-                <div className="p-3 bg-green-50 rounded text-center">
-                    <p className="text-xs text-green-600">No crises so far</p>
+                <div className="p-3 rounded-lg bg-white/[0.04] border border-white/[0.06] text-xs text-[#A69F93]">
+                    No disruptions recorded
                 </div>
             )}
         </div>
@@ -414,44 +447,36 @@ function InvestmentPanel({ gameState }) {
     })();
 
     return (
-        <div className="p-3 space-y-3">
-            <h4 className="text-sm font-bold text-gray-800">Investment Status</h4>
+        <div className="space-y-3">
             {inv.activeInvestment ? (
-                <div className="p-3 bg-purple-50 rounded border border-purple-200">
-                    <div className="flex items-center gap-2 mb-1">
-                        <span className="text-xl">{inv.activeInvestment.icon}</span>
-                        <span className="text-sm font-bold text-purple-700">{inv.activeInvestment.name}</span>
+                <div className="p-3.5 rounded-xl bg-[#C84B24]/15 border border-[#C84B24]/40">
+                    <div className="flex items-center gap-2 text-white">
+                        <Icon name={inv.activeInvestment.iconKey || 'award'} size={16} />
+                        <span className="text-sm font-medium">{inv.activeInvestment.name}</span>
                     </div>
-                    <p className="text-[10px] text-gray-600">
-                        Active until Round {inv.activeInvestment.endTurn}
-                        ({formatRoundDuration(inv.activeInvestment.endTurn - gameState.currentTurn)} left)
+                    <p className="text-xs text-[#D8D1C4] mt-1.5 font-mono tabular-nums">
+                        Active through Round {inv.activeInvestment.endTurn - 1} ({formatRoundDuration(Math.max(0, inv.activeInvestment.endTurn - gameState.currentTurn))} left)
                     </p>
                 </div>
             ) : (
-                <div className="p-2 bg-gray-50 rounded text-center">
-                    <p className="text-xs text-gray-400">No active investment</p>
+                <div className="p-3 rounded-lg bg-white/[0.04] border border-white/[0.06] text-xs text-[#A69F93]">
+                    No active strategic investment
                 </div>
             )}
 
             {nextVoteTurn && (
-                <div className="p-2 bg-blue-50 rounded text-center">
-                    <p className="text-[10px] text-gray-500">Next vote</p>
-                    <p className="text-sm font-bold text-blue-600">Round {nextVoteTurn}</p>
-                </div>
+                <SidebarMetric label="Next board vote" value={`After Round ${nextVoteTurn}`} />
             )}
 
             {inv.history.length > 0 && (
-                <div>
-                    <p className="text-[10px] text-gray-500 mb-1">History</p>
-                    <div className="space-y-1">
-                        {inv.history.map((h, i) => (
-                            <div key={i} className="p-1 bg-gray-50 rounded text-[10px] flex items-center gap-1">
-                                <span>{h.icon}</span>
-                                <span className="font-medium">{h.name}</span>
-                                <span className="text-gray-400 ml-auto">R{h.startTurn}-R{h.endTurn}</span>
-                            </div>
-                        ))}
-                    </div>
+                <div className="space-y-1.5">
+                    <p className="text-xs text-[#A69F93]">Past investments</p>
+                    {inv.history.map((h, i) => (
+                        <div key={i} className="p-2.5 rounded-lg bg-white/[0.04] border border-white/[0.06] text-xs flex items-center justify-between gap-2">
+                            <span className="text-[#D8D1C4] truncate">{h.name}</span>
+                            <span className="font-mono text-[#A69F93] shrink-0">R{h.startTurn}–R{h.endTurn - 1}</span>
+                        </div>
+                    ))}
                 </div>
             )}
         </div>

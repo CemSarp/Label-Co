@@ -1,13 +1,12 @@
-// Final Summary Screen — comprehensive multi-section dashboard
+// Final Summary Screen — Campaign Debrief & Stamped Grade Report
 function FinalSummary({ gameState, onRestart }) {
-    const prodHistory = gameState.history.filter(h => h.turn > 0);
+    const prodHistory = gameState.history.filter((h) => h.turn > 0);
     const avgEfficiency = prodHistory.length > 0
         ? prodHistory.reduce((sum, h) => sum + h.efficiency, 0) / prodHistory.length
         : 0;
     const totalProduction = prodHistory.reduce((sum, h) => sum + h.actualProduction, 0);
     const totalScrap = prodHistory.reduce((sum, h) => sum + h.scrap, 0);
 
-    // Financial summary
     const f = gameState.financials;
     const totalRevenue = f.revenueHistory.reduce((sum, r) => sum + r.total, 0);
     const totalCosts = f.costHistory.reduce((sum, c) => sum + c.total, 0);
@@ -15,337 +14,372 @@ function FinalSummary({ gameState, onRestart }) {
     const totalPurchCosts = f.costHistory.reduce((sum, c) => sum + (c.purchasing || 0), 0);
     const totalLogCosts = f.costHistory.reduce((sum, c) => sum + (c.logistics || 0), 0);
     const totalStrategicCosts = f.costHistory.reduce((sum, c) => sum + (c.strategic || 0), 0);
+    const totalFixedOverhead = f.costHistory.reduce((sum, c) => sum + (c.fixedOverhead || 0), 0);
+    const totalForecastVariance = f.costHistory.reduce((sum, c) => sum + (c.forecastVarianceFee || 0), 0);
+    const totalLostSalesPenalty = f.costHistory.reduce((sum, c) => sum + (c.lostSalesPenalty || 0), 0);
 
-    // Sales summary
     const sd = gameState.salesData;
     const avgAccuracy = sd.forecastHistory.length > 0
         ? sd.forecastHistory.reduce((sum, h) => sum + h.accuracy, 0) / sd.forecastHistory.length
         : 0;
 
-    // Logistics summary
     const logHistory = gameState.logistics.history;
     const avgLogEff = logHistory.length > 0
         ? logHistory.reduce((sum, h) => sum + h.efficiency, 0) / logHistory.length
         : 0;
 
-    // Purchasing summary
     const purchHistory = gameState.purchasing.history;
     const totalShortages = purchHistory.reduce((sum, h) => {
         const p = h.results.projections || {};
         return sum + (p.boxShortage || 0) + (p.labelShortage || 0);
     }, 0);
 
-    // Grade calculation
-    const getGrade = () => {
-        const nw = f.netWorth;
-        if (nw >= 150000) return { letter: 'A', color: 'text-green-600', bg: 'bg-green-50', desc: 'Outstanding performance!' };
-        if (nw >= 120000) return { letter: 'B', color: 'text-blue-600', bg: 'bg-blue-50', desc: 'Good supply chain management.' };
-        if (nw >= 100000) return { letter: 'C', color: 'text-yellow-600', bg: 'bg-yellow-50', desc: 'Average performance. Room for improvement.' };
-        if (nw >= 70000) return { letter: 'D', color: 'text-orange-600', bg: 'bg-orange-50', desc: 'Below average. Review decision patterns.' };
-        return { letter: 'F', color: 'text-red-600', bg: 'bg-red-50', desc: 'Significant losses. Analyze what went wrong.' };
-    };
-
-    const grade = getGrade();
-
-    // Generate takeaways
+    const totalTurns = getGameTotalTurns(gameState);
+    const perf = evaluateTeamPerformance(gameState);
+    const grade = perf.grade;
     const takeaways = generateTakeaways(gameState);
+    const delta = f.netWorth - 100000;
 
-    // SVG mini bar chart helper
-    const MiniBarChart = ({ data, color, height = 80, label }) => {
-        if (data.length === 0) return null;
-        const max = Math.max(...data.map(d => d.value), 1);
-        const barWidth = Math.max(8, Math.min(20, 400 / data.length));
-        const chartWidth = data.length * (barWidth + 2);
-
-        return (
-            <div>
-                {label && <p className="text-xs text-gray-500 mb-1">{label}</p>}
-                <svg width="100%" height={height} viewBox={`0 0 ${chartWidth} ${height}`} preserveAspectRatio="xMinYEnd meet">
-                    {data.map((d, i) => {
-                        const barH = Math.max(2, (d.value / max) * (height - 15));
-                        return (
-                            <g key={i}>
-                                <rect
-                                    x={i * (barWidth + 2)}
-                                    y={height - barH - 12}
-                                    width={barWidth}
-                                    height={barH}
-                                    fill={color}
-                                    rx="2"
-                                    opacity="0.8"
-                                />
-                                <text
-                                    x={i * (barWidth + 2) + barWidth / 2}
-                                    y={height - 2}
-                                    textAnchor="middle"
-                                    fontSize="8"
-                                    fill="#888"
-                                >
-                                    {d.label}
-                                </text>
-                            </g>
-                        );
-                    })}
-                </svg>
-            </div>
-        );
-    };
-
-    // SVG line chart helper
-    const MiniLineChart = ({ data, color, height = 60 }) => {
-        if (data.length < 2) return null;
-        const max = Math.max(...data.map(d => d.value));
-        const min = Math.min(...data.map(d => d.value));
+    // Crafted Main Trajectory SVG Chart (Net Worth over Rounds)
+    const NetWorthChart = ({ history }) => {
+        if (!history || history.length < 2) return null;
+        const w = 640;
+        const h = 180;
+        const padX = 48;
+        const padY = 18;
+        const vals = history.map((d) => d.netWorth);
+        const max = Math.max(...vals, 110000);
+        const min = Math.min(...vals, 90000);
         const range = max - min || 1;
-        const width = 260;
-        const padding = 10;
-
-        const points = data.map((d, i) => {
-            const x = padding + (i / (data.length - 1)) * (width - 2 * padding);
-            const y = padding + ((max - d.value) / range) * (height - 2 * padding);
-            return `${x},${y}`;
-        }).join(' ');
+        const xFor = (i) => padX + (i / (history.length - 1)) * (w - padX - 16);
+        const yFor = (v) => padY + ((max - v) / range) * (h - padY * 2);
+        const baselineY = yFor(100000);
+        const linePoints = history.map((d, i) => `${xFor(i)},${yFor(d.netWorth)}`).join(' ');
 
         return (
-            <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMinYMid meet">
+            <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-44" role="img" aria-label="Net worth trajectory">
+                {/* Starting capital baseline */}
+                <line
+                    x1={padX}
+                    y1={baselineY}
+                    x2={w - 16}
+                    y2={baselineY}
+                    stroke="#7A746A"
+                    strokeDasharray="4 4"
+                    strokeWidth="1"
+                    opacity="0.55"
+                />
+                <text x={padX - 6} y={baselineY + 3} textAnchor="end" fontSize="9" fill="#7A746A" fontFamily="JetBrains Mono, monospace">
+                    100k
+                </text>
+                <text x={padX - 6} y={padY + 4} textAnchor="end" fontSize="9" fill="#7A746A" fontFamily="JetBrains Mono, monospace">
+                    {Math.round(max / 1000)}k
+                </text>
+                <text x={padX - 6} y={h - padY} textAnchor="end" fontSize="9" fill="#7A746A" fontFamily="JetBrains Mono, monospace">
+                    {Math.round(min / 1000)}k
+                </text>
+
                 <polyline
-                    points={points}
+                    points={linePoints}
                     fill="none"
-                    stroke={color}
-                    strokeWidth="2"
+                    stroke={f.netWorth >= 100000 ? '#1E7E4E' : '#C23B32'}
+                    strokeWidth="2.25"
                     strokeLinejoin="round"
                 />
-                {data.map((d, i) => {
-                    const x = padding + (i / (data.length - 1)) * (width - 2 * padding);
-                    const y = padding + ((max - d.value) / range) * (height - 2 * padding);
-                    return <circle key={i} cx={x} cy={y} r="3" fill={color} />;
-                })}
+                {history.map((d, i) => (
+                    <circle
+                        key={i}
+                        cx={xFor(i)}
+                        cy={yFor(d.netWorth)}
+                        r={i === history.length - 1 ? 4 : 2.5}
+                        fill={f.netWorth >= 100000 ? '#1E7E4E' : '#C23B32'}
+                    />
+                ))}
             </svg>
         );
     };
 
+    const MiniBarChart = ({ data, color, label }) => {
+        if (data.length === 0) return null;
+        const max = Math.max(...data.map((d) => d.value), 1);
+        return (
+            <div className="mt-4 pt-3 border-t border-[#1C1B18]/10">
+                <p className="text-xs text-[#7A746A] mb-2">{label}</p>
+                <div className="flex items-end gap-1 h-16">
+                    {data.map((d, i) => (
+                        <div key={i} className="flex-1 flex flex-col items-center justify-end h-full">
+                            <div
+                                title={`${d.label}: ${Math.round(d.value)}`}
+                                className="w-full rounded-t-sm"
+                                style={{
+                                    height: `${Math.max(4, (d.value / max) * 52)}px`,
+                                    backgroundColor: color
+                                }}
+                            />
+                        </div>
+                    ))}
+                </div>
+            </div>
+        );
+    };
+
     return (
-        <div className="min-h-screen bg-gray-50 p-6">
-            <div className="max-w-6xl mx-auto">
-                {/* Header */}
-                <div className="bg-white rounded-3xl card-shadow p-8 mb-6 text-center">
-                    <h1 className="text-4xl font-bold text-gray-800 mb-2">Simulation Complete!</h1>
-                    <p className="text-lg text-gray-600">{GAME_CONFIG.totalTurns}-Round Performance Summary</p>
-                </div>
-
-                {/* Overall Grade + Net Worth */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-                    <div className={`${grade.bg} rounded-2xl card-shadow p-8 text-center`}>
-                        <p className="text-gray-600 mb-2 text-sm">Overall Grade</p>
-                        <p className={`text-7xl font-bold ${grade.color}`}>{grade.letter}</p>
-                        <p className="text-sm text-gray-600 mt-2">{grade.desc}</p>
-                    </div>
-
-                    <div className="bg-white rounded-2xl card-shadow p-8 text-center">
-                        <p className="text-gray-600 mb-2 text-sm">Final Net Worth</p>
-                        <p className={`text-4xl font-bold ${f.netWorth >= 100000 ? 'text-green-600' : 'text-red-600'}`}>
-                            ₺{f.netWorth.toLocaleString()}
+        <div className="min-h-screen board-grid-bg px-4 sm:px-6 lg:px-8 py-8">
+            <div className="max-w-6xl mx-auto space-y-6 animate-enter">
+                {/* Executive Header + Stamped Grade Seal */}
+                <header className="bg-[#1C1B18] text-[#F4F1EA] rounded-2xl p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+                    <div>
+                        <span className="stamp-badge text-xs px-2.5 py-1 rounded-md bg-white/10 text-[#D8D1C4]">
+                            {totalTurns}-round campaign complete · Composite score {perf.compositeScore}/100
+                        </span>
+                        <h1 className="font-display text-3xl sm:text-4xl font-medium text-white tracking-tight mt-3">
+                            Final performance report
+                        </h1>
+                        <p className="text-sm text-[#A69F93] mt-1">
+                            {grade.desc} · Service level {(perf.serviceLevel * 100).toFixed(1)}%
                         </p>
-                        <p className="text-xs text-gray-500 mt-2">
-                            Started: ₺100,000 | {f.netWorth >= 100000 ? '+' : ''}₺{(f.netWorth - 100000).toLocaleString()}
+                    </div>
+
+                    <div className="flex items-center gap-5">
+                        <div className="text-right">
+                            <p className="text-xs text-[#A69F93]">Final net worth</p>
+                            <p className={`font-mono text-3xl font-medium tabular-nums ${f.netWorth >= 100000 ? 'text-[#4CC38A]' : 'text-[#F26D68]'}`}>
+                                ₺{f.netWorth.toLocaleString()}
+                            </p>
+                            <p className="font-mono text-xs text-[#A69F93] tabular-nums">
+                                {delta >= 0 ? '+' : ''}₺{delta.toLocaleString()} vs ₺100,000 start
+                            </p>
+                        </div>
+
+                        <div
+                            className="w-20 h-20 rounded-2xl border-2 flex flex-col items-center justify-center shrink-0"
+                            style={{ borderColor: grade.color, backgroundColor: 'rgba(255,255,255,0.04)' }}
+                        >
+                            <span className="font-mono text-[10px] text-[#A69F93]">Grade</span>
+                            <span className="font-display text-4xl font-semibold leading-none" style={{ color: grade.color }}>
+                                {grade.letter}
+                            </span>
+                        </div>
+                    </div>
+                </header>
+
+                {/* Primary Chart + Cost Breakdown */}
+                <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <div className="lg:col-span-8 surface-card rounded-2xl p-6">
+                        <div className="flex items-center justify-between mb-3">
+                            <h2 className="font-display text-base font-medium text-[#1C1B18]">
+                                Net worth trajectory
+                            </h2>
+                            <span className="font-mono text-xs text-[#7A746A] tabular-nums">
+                                {f.netWorthHistory.length - 1} rounds logged
+                            </span>
+                        </div>
+                        <NetWorthChart history={f.netWorthHistory} />
+                    </div>
+
+                    <div className="lg:col-span-4 surface-card rounded-2xl p-6 flex flex-col justify-between">
+                        <div>
+                            <h2 className="font-display text-base font-medium text-[#1C1B18] mb-3">
+                                Lifetime financial ledger
+                            </h2>
+                            <dl className="divide-y divide-[#1C1B18]/10 text-sm">
+                                <div className="py-2 flex justify-between">
+                                    <dt className="text-[#57524A]">Total revenue</dt>
+                                    <dd className="font-mono font-medium text-[#1E7E4E] tabular-nums">+₺{totalRevenue.toLocaleString()}</dd>
+                                </div>
+                                <div className="py-2 flex justify-between">
+                                    <dt className="text-[#57524A]">Production</dt>
+                                    <dd className="font-mono tabular-nums text-[#57524A]">-₺{totalProdCosts.toLocaleString()}</dd>
+                                </div>
+                                <div className="py-2 flex justify-between">
+                                    <dt className="text-[#57524A]">Purchasing</dt>
+                                    <dd className="font-mono tabular-nums text-[#57524A]">-₺{totalPurchCosts.toLocaleString()}</dd>
+                                </div>
+                                <div className="py-2 flex justify-between">
+                                    <dt className="text-[#57524A]">Logistics</dt>
+                                    <dd className="font-mono tabular-nums text-[#57524A]">-₺{totalLogCosts.toLocaleString()}</dd>
+                                </div>
+                                <div className="py-2 flex justify-between">
+                                    <dt className="text-[#57524A]">Strategy &amp; investments</dt>
+                                    <dd className="font-mono tabular-nums text-[#57524A]">-₺{totalStrategicCosts.toLocaleString()}</dd>
+                                </div>
+                                {totalFixedOverhead > 0 && (
+                                    <div className="py-2 flex justify-between">
+                                        <dt className="text-[#57524A]">Fixed overhead</dt>
+                                        <dd className="font-mono tabular-nums text-[#57524A]">-₺{totalFixedOverhead.toLocaleString()}</dd>
+                                    </div>
+                                )}
+                                {totalForecastVariance > 0 && (
+                                    <div className="py-2 flex justify-between">
+                                        <dt className="text-[#57524A]">Forecast variance fees</dt>
+                                        <dd className="font-mono tabular-nums text-[#57524A]">-₺{totalForecastVariance.toLocaleString()}</dd>
+                                    </div>
+                                )}
+                                {totalLostSalesPenalty > 0 && (
+                                    <div className="py-2 flex justify-between">
+                                        <dt className="text-[#C23B32]">Lost sales penalties</dt>
+                                        <dd className="font-mono tabular-nums text-[#C23B32]">-₺{totalLostSalesPenalty.toLocaleString()}</dd>
+                                    </div>
+                                )}
+                                <div className="pt-2.5 flex justify-between font-medium">
+                                    <dt className="text-[#1C1B18]">Total costs</dt>
+                                    <dd className="font-mono text-[#C23B32] tabular-nums">-₺{totalCosts.toLocaleString()}</dd>
+                                </div>
+                            </dl>
+                        </div>
+                    </div>
+                </section>
+
+                {/* 4-Department Performance Grid */}
+                <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div className="surface-card rounded-2xl p-6">
+                        <div className="flex items-center gap-2.5 mb-4">
+                            <span className="w-8 h-8 rounded-lg bg-[#1F7A6B] text-white flex items-center justify-center">
+                                <Icon name="trendingUp" size={16} />
+                            </span>
+                            <h3 className="font-display text-base font-medium text-[#1C1B18]">Sales</h3>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2.5">
+                            <div className="p-3 rounded-xl bg-[#F4F1EA]">
+                                <p className="text-xs text-[#7A746A]">Revenue</p>
+                                <p className="font-mono text-base font-medium text-[#1E7E4E] tabular-nums">₺{totalRevenue.toLocaleString()}</p>
+                            </div>
+                            <div className="p-3 rounded-xl bg-[#F4F1EA]">
+                                <p className="text-xs text-[#7A746A]">Avg accuracy</p>
+                                <p className="font-mono text-base font-medium text-[#1C1B18] tabular-nums">{(avgAccuracy * 100).toFixed(1)}%</p>
+                            </div>
+                            <div className="p-3 rounded-xl bg-[#F4F1EA]">
+                                <p className="text-xs text-[#7A746A]">Rounds</p>
+                                <p className="font-mono text-base font-medium text-[#1C1B18] tabular-nums">{sd.forecastHistory.length}</p>
+                            </div>
+                        </div>
+                        <MiniBarChart
+                            data={sd.forecastHistory.map((h) => ({ label: `R${h.turn}`, value: h.accuracy * 100 }))}
+                            color="#1F7A6B"
+                            label="Forecast accuracy by round (%)"
+                        />
+                    </div>
+
+                    <div className="surface-card rounded-2xl p-6">
+                        <div className="flex items-center gap-2.5 mb-4">
+                            <span className="w-8 h-8 rounded-lg bg-[#B86B11] text-white flex items-center justify-center">
+                                <Icon name="factory" size={16} />
+                            </span>
+                            <h3 className="font-display text-base font-medium text-[#1C1B18]">Production</h3>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2.5">
+                            <div className="p-3 rounded-xl bg-[#F4F1EA]">
+                                <p className="text-xs text-[#7A746A]">Output</p>
+                                <p className="font-mono text-base font-medium text-[#1C1B18] tabular-nums">{totalProduction.toLocaleString()}</p>
+                            </div>
+                            <div className="p-3 rounded-xl bg-[#F4F1EA]">
+                                <p className="text-xs text-[#7A746A]">Scrap</p>
+                                <p className="font-mono text-base font-medium text-[#C23B32] tabular-nums">{totalScrap.toLocaleString()}</p>
+                            </div>
+                            <div className="p-3 rounded-xl bg-[#F4F1EA]">
+                                <p className="text-xs text-[#7A746A]">Avg eff.</p>
+                                <p className="font-mono text-base font-medium text-[#1C1B18] tabular-nums">{(avgEfficiency * 100).toFixed(1)}%</p>
+                            </div>
+                        </div>
+                        <MiniBarChart
+                            data={prodHistory.map((h) => ({ label: `R${h.turn}`, value: h.actualProduction }))}
+                            color="#B86B11"
+                            label="Output by round (units)"
+                        />
+                    </div>
+
+                    <div className="surface-card rounded-2xl p-6">
+                        <div className="flex items-center gap-2.5 mb-4">
+                            <span className="w-8 h-8 rounded-lg bg-[#265C9B] text-white flex items-center justify-center">
+                                <Icon name="shoppingCart" size={16} />
+                            </span>
+                            <h3 className="font-display text-base font-medium text-[#1C1B18]">Purchasing</h3>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2.5">
+                            <div className="p-3 rounded-xl bg-[#F4F1EA]">
+                                <p className="text-xs text-[#7A746A]">Spend</p>
+                                <p className="font-mono text-base font-medium text-[#1C1B18] tabular-nums">₺{totalPurchCosts.toLocaleString()}</p>
+                            </div>
+                            <div className="p-3 rounded-xl bg-[#F4F1EA]">
+                                <p className="text-xs text-[#7A746A]">Shortages</p>
+                                <p className={`font-mono text-base font-medium tabular-nums ${totalShortages > 0 ? 'text-[#C23B32]' : 'text-[#1E7E4E]'}`}>
+                                    {totalShortages.toLocaleString()}
+                                </p>
+                            </div>
+                            <div className="p-3 rounded-xl bg-[#F4F1EA]">
+                                <p className="text-xs text-[#7A746A]">Warehouse</p>
+                                <p className="font-mono text-base font-medium text-[#1C1B18] tabular-nums">{gameState.purchasing.warehouseCapacity.toLocaleString()}</p>
+                            </div>
+                        </div>
+                        <p className="text-xs text-[#7A746A] mt-3 font-mono tabular-nums">
+                            Storage &amp; holding cost: ₺{Math.round(gameState.purchasing.totalHoldingCost).toLocaleString()}
                         </p>
-                        {f.netWorthHistory.length > 1 && (
-                            <MiniLineChart
-                                data={f.netWorthHistory.map(h => ({ label: `R${h.turn}`, value: h.netWorth }))}
-                                color={f.netWorth >= 100000 ? '#22c55e' : '#ef4444'}
-                            />
-                        )}
                     </div>
 
-                    <div className="bg-white rounded-2xl card-shadow p-8 text-center">
-                        <p className="text-gray-600 mb-2 text-sm">Revenue vs Costs</p>
-                        <div className="flex justify-around">
-                            <div>
-                                <p className="text-2xl font-bold text-green-600">₺{totalRevenue.toLocaleString()}</p>
-                                <p className="text-xs text-gray-500">Revenue</p>
+                    <div className="surface-card rounded-2xl p-6">
+                        <div className="flex items-center gap-2.5 mb-4">
+                            <span className="w-8 h-8 rounded-lg bg-[#C84B24] text-white flex items-center justify-center">
+                                <Icon name="truck" size={16} />
+                            </span>
+                            <h3 className="font-display text-base font-medium text-[#1C1B18]">Logistics</h3>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2.5">
+                            <div className="p-3 rounded-xl bg-[#F4F1EA]">
+                                <p className="text-xs text-[#7A746A]">Total cost</p>
+                                <p className="font-mono text-base font-medium text-[#1C1B18] tabular-nums">₺{totalLogCosts.toLocaleString()}</p>
                             </div>
-                            <div>
-                                <p className="text-2xl font-bold text-red-600">₺{totalCosts.toLocaleString()}</p>
-                                <p className="text-xs text-gray-500">Costs</p>
+                            <div className="p-3 rounded-xl bg-[#F4F1EA]">
+                                <p className="text-xs text-[#7A746A]">Avg eff.</p>
+                                <p className="font-mono text-base font-medium text-[#1C1B18] tabular-nums">{(avgLogEff * 100).toFixed(0)}%</p>
+                            </div>
+                            <div className="p-3 rounded-xl bg-[#F4F1EA]">
+                                <p className="text-xs text-[#7A746A]">Fleet size</p>
+                                <p className="font-mono text-base font-medium text-[#1C1B18] tabular-nums">{(gameState.logistics.ownedFleet || []).length}</p>
                             </div>
                         </div>
+                        <MiniBarChart
+                            data={logHistory.map((h) => ({ label: `R${h.turn}`, value: h.efficiency * 100 }))}
+                            color="#C84B24"
+                            label="Route efficiency by round (%)"
+                        />
                     </div>
-                </div>
+                </section>
 
-                {/* 4-Role Breakdown */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-                    {/* Sales */}
-                    <div className="bg-white rounded-2xl card-shadow p-6">
-                        <h3 className="text-lg font-bold text-gray-800 mb-4">📊 Sales Performance</h3>
-                        <div className="grid grid-cols-3 gap-3 mb-4">
-                            <div className="p-3 bg-green-50 rounded-lg text-center">
-                                <p className="text-xs text-gray-500">Revenue</p>
-                                <p className="text-lg font-bold text-green-600">₺{totalRevenue.toLocaleString()}</p>
-                            </div>
-                            <div className="p-3 bg-blue-50 rounded-lg text-center">
-                                <p className="text-xs text-gray-500">Avg Accuracy</p>
-                                <p className="text-lg font-bold text-blue-600">{(avgAccuracy * 100).toFixed(1)}%</p>
-                            </div>
-                            <div className="p-3 bg-purple-50 rounded-lg text-center">
-                                <p className="text-xs text-gray-500">Forecasts</p>
-                                <p className="text-lg font-bold text-purple-600">{sd.forecastHistory.length}</p>
-                            </div>
-                        </div>
-                        {sd.forecastHistory.length > 0 && (
-                            <MiniBarChart
-                                data={sd.forecastHistory.map(h => ({ label: `R${h.turn}`, value: h.accuracy * 100 }))}
-                                color="#3b82f6"
-                                label="Forecast Accuracy by Round (%)"
-                            />
-                        )}
-                    </div>
-
-                    {/* Production */}
-                    <div className="bg-white rounded-2xl card-shadow p-6">
-                        <h3 className="text-lg font-bold text-gray-800 mb-4">🏭 Production Performance</h3>
-                        <div className="grid grid-cols-3 gap-3 mb-4">
-                            <div className="p-3 bg-green-50 rounded-lg text-center">
-                                <p className="text-xs text-gray-500">Output</p>
-                                <p className="text-lg font-bold text-green-600">{totalProduction}</p>
-                            </div>
-                            <div className="p-3 bg-red-50 rounded-lg text-center">
-                                <p className="text-xs text-gray-500">Scrap</p>
-                                <p className="text-lg font-bold text-red-600">{totalScrap}</p>
-                            </div>
-                            <div className="p-3 bg-purple-50 rounded-lg text-center">
-                                <p className="text-xs text-gray-500">Avg Eff.</p>
-                                <p className="text-lg font-bold text-purple-600">{(avgEfficiency * 100).toFixed(1)}%</p>
-                            </div>
-                        </div>
-                        <div className="mb-2">
-                            <p className="text-xs text-gray-500">Cost: ₺{totalProdCosts.toLocaleString()}</p>
-                        </div>
-                        {prodHistory.length > 0 && (
-                            <MiniBarChart
-                                data={prodHistory.map(h => ({ label: `R${h.turn}`, value: h.actualProduction }))}
-                                color="#22c55e"
-                                label="Production Output by Round"
-                            />
-                        )}
-                    </div>
-
-                    {/* Purchasing */}
-                    <div className="bg-white rounded-2xl card-shadow p-6">
-                        <h3 className="text-lg font-bold text-gray-800 mb-4">🛒 Purchasing Performance</h3>
-                        <div className="grid grid-cols-3 gap-3 mb-4">
-                            <div className="p-3 bg-amber-50 rounded-lg text-center">
-                                <p className="text-xs text-gray-500">Total Cost</p>
-                                <p className="text-lg font-bold text-amber-600">₺{totalPurchCosts.toLocaleString()}</p>
-                            </div>
-                            <div className="p-3 bg-red-50 rounded-lg text-center">
-                                <p className="text-xs text-gray-500">Shortages</p>
-                                <p className="text-lg font-bold text-red-600">{totalShortages}</p>
-                            </div>
-                            <div className="p-3 bg-blue-50 rounded-lg text-center">
-                                <p className="text-xs text-gray-500">Orders</p>
-                                <p className="text-lg font-bold text-blue-600">{purchHistory.length}</p>
-                            </div>
-                        </div>
-                        <div className="text-xs text-gray-500">
-                            <p>Holding costs: ₺{gameState.purchasing.totalHoldingCost.toLocaleString()}</p>
-                            <p>Warehouse capacity: {gameState.purchasing.warehouseCapacity.toLocaleString()} units</p>
-                        </div>
-                    </div>
-
-                    {/* Logistics */}
-                    <div className="bg-white rounded-2xl card-shadow p-6">
-                        <h3 className="text-lg font-bold text-gray-800 mb-4">🚚 Logistics Performance</h3>
-                        <div className="grid grid-cols-3 gap-3 mb-4">
-                            <div className="p-3 bg-blue-50 rounded-lg text-center">
-                                <p className="text-xs text-gray-500">Total Cost</p>
-                                <p className="text-lg font-bold text-blue-600">₺{totalLogCosts.toLocaleString()}</p>
-                            </div>
-                            <div className="p-3 bg-green-50 rounded-lg text-center">
-                                <p className="text-xs text-gray-500">Avg Eff.</p>
-                                <p className="text-lg font-bold text-green-600">{(avgLogEff * 100).toFixed(0)}%</p>
-                            </div>
-                            <div className="p-3 bg-purple-50 rounded-lg text-center">
-                                <p className="text-xs text-gray-500">Deliveries</p>
-                                <p className="text-lg font-bold text-purple-600">{logHistory.length}</p>
-                            </div>
-                        </div>
-                        {logHistory.length > 0 && (
-                            <MiniBarChart
-                                data={logHistory.map(h => ({ label: `R${h.turn}`, value: h.efficiency * 100 }))}
-                                color="#8b5cf6"
-                                label="Route Efficiency by Round (%)"
-                            />
-                        )}
-                    </div>
-                </div>
-
-                {/* Investment History */}
-                {(gameState.investment.history.length > 0 || gameState.investment.activeInvestment) && (
-                    <div className="bg-white rounded-2xl card-shadow p-6 mb-6">
-                        <h3 className="text-lg font-bold text-gray-800 mb-4">💎 Investment History</h3>
-                        <div className="flex flex-wrap gap-3">
-                            {[...gameState.investment.history, gameState.investment.activeInvestment].filter(Boolean).map((inv, i) => (
-                                <div key={i} className="p-3 bg-purple-50 rounded-lg border border-purple-200 flex items-center gap-2">
-                                    <span className="text-2xl">{inv.icon}</span>
-                                    <div>
-                                        <p className="text-sm font-bold text-purple-700">{inv.name}</p>
-                                        <p className="text-xs text-gray-500">Round {inv.startTurn} - {inv.endTurn}</p>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                        <p className="text-xs text-gray-500 mt-2">Total investment: ₺{totalStrategicCosts.toLocaleString()}</p>
-                    </div>
-                )}
-
-                {/* Crisis Log */}
-                {gameState.crisisLog.length > 0 && (
-                    <div className="bg-white rounded-2xl card-shadow p-6 mb-6">
-                        <h3 className="text-lg font-bold text-gray-800 mb-4">⚡ Crisis Events ({gameState.crisisLog.length})</h3>
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                            {gameState.crisisLog.map((c, i) => (
-                                <div key={i} className="p-3 bg-red-50 rounded-lg border-l-4 border-red-400">
-                                    <div className="flex justify-between text-xs mb-1">
-                                        <span className="font-bold text-red-700">Round {c.turn}</span>
-                                        <span className="text-gray-500">{c.role}</span>
-                                    </div>
-                                    <p className="text-sm font-medium text-gray-800">{c.crisis.name}</p>
-                                    <p className="text-xs text-gray-600">{c.crisis.effect}</p>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                )}
-
-                {/* Key Takeaways */}
-                <div className="bg-white rounded-2xl card-shadow p-6 mb-6">
-                    <h3 className="text-lg font-bold text-gray-800 mb-4">📝 Key Takeaways</h3>
-                    <div className="space-y-3">
+                {/* Takeaways */}
+                <section className="surface-card rounded-2xl p-6">
+                    <h2 className="font-display text-base font-medium text-[#1C1B18] mb-4">
+                        Industrial engineering takeaways
+                    </h2>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         {takeaways.map((t, i) => (
-                            <div key={i} className={`p-4 rounded-lg border-l-4 ${t.type === 'positive' ? 'bg-green-50 border-green-400' : t.type === 'warning' ? 'bg-yellow-50 border-yellow-400' : 'bg-blue-50 border-blue-400'}`}>
-                                <p className="text-sm font-medium text-gray-800">{t.title}</p>
-                                <p className="text-xs text-gray-600 mt-1">{t.description}</p>
+                            <div key={i} className="p-4 rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/10">
+                                <p className="text-sm font-medium text-[#1C1B18]">{t.title}</p>
+                                <p className="text-xs text-[#57524A] mt-1 leading-relaxed">{t.description}</p>
                                 {t.concept && (
-                                    <p className="text-xs text-purple-600 mt-1 italic">IE Concept: {t.concept}</p>
+                                    <p className="font-mono text-[11px] text-[#C84B24] mt-2">{t.concept}</p>
                                 )}
                             </div>
                         ))}
                     </div>
-                </div>
+                </section>
 
-                {/* Action Buttons */}
-                <div className="text-center space-y-4">
+                {/* Footer Actions */}
+                <div className="no-print flex flex-wrap justify-end gap-3">
                     <button
+                        type="button"
                         onClick={() => window.print()}
-                        className="bg-gray-600 text-white font-bold text-lg px-10 py-3 rounded-full hover:bg-gray-700 transition-all mr-4"
+                        className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#EBE5D9] text-[#1C1B18] text-sm font-medium hover:bg-[#DFD7C8] transition-colors"
                     >
-                        Print Report
+                        <Icon name="printer" size={16} />
+                        <span>Print report</span>
                     </button>
                     <button
+                        type="button"
                         onClick={onRestart}
-                        className="gradient-bg text-white font-bold text-lg px-10 py-3 rounded-full hover:shadow-2xl transform hover:scale-105 transition-all"
+                        className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#C84B24] hover:bg-[#A93D1B] text-white text-sm font-medium active:scale-[0.98] transition-[background-color,transform] duration-150"
                     >
-                        Start New Simulation
+                        <Icon name="refresh" size={16} />
+                        <span>Start new campaign</span>
                     </button>
                 </div>
             </div>
@@ -357,47 +391,44 @@ function FinalSummary({ gameState, onRestart }) {
 function generateTakeaways(gameState) {
     const takeaways = [];
     const f = gameState.financials;
-    const prodHistory = gameState.history.filter(h => h.turn > 0);
+    const prodHistory = gameState.history.filter((h) => h.turn > 0);
     const sd = gameState.salesData;
 
-    // Net worth analysis
     if (f.netWorth >= 150000) {
         takeaways.push({
             type: 'positive',
-            title: 'Excellent Financial Management',
-            description: `Net worth grew by ₺${(f.netWorth - 100000).toLocaleString()}. Strong balance between revenue generation and cost control.`,
+            title: 'Strong financial discipline',
+            description: `Net worth grew by ₺${(f.netWorth - 100000).toLocaleString()}, showing tight alignment between revenue and operating costs.`,
             concept: 'Total Cost of Ownership (TCO)'
         });
     } else if (f.netWorth < 100000) {
         takeaways.push({
             type: 'warning',
-            title: 'Financial Losses Detected',
-            description: `Net worth decreased by ₺${(100000 - f.netWorth).toLocaleString()}. Costs exceeded revenue — review spending patterns.`,
+            title: 'Operating loss across campaign',
+            description: `Net worth declined by ₺${(100000 - f.netWorth).toLocaleString()}. Review holding costs, penalties, and route utilization.`,
             concept: 'Break-Even Analysis'
         });
     }
 
-    // Forecast accuracy
     if (sd.forecastHistory.length > 0) {
         const avgAcc = sd.forecastHistory.reduce((s, h) => s + h.accuracy, 0) / sd.forecastHistory.length;
         if (avgAcc >= 0.9) {
             takeaways.push({
                 type: 'positive',
-                title: 'High Forecast Accuracy',
-                description: `Average forecast accuracy of ${(avgAcc * 100).toFixed(1)}% — excellent demand prediction reduces waste and stockouts.`,
-                concept: 'Demand Forecasting (Moving Average & Exponential Smoothing)'
+                title: 'High forecast accuracy',
+                description: `Average accuracy reached ${(avgAcc * 100).toFixed(1)}%, curbing both excess holding costs and missed demand.`,
+                concept: 'Demand Forecasting (MA & Exponential Smoothing)'
             });
         } else if (avgAcc < 0.75) {
             takeaways.push({
                 type: 'warning',
-                title: 'Forecast Accuracy Needs Improvement',
-                description: `Average accuracy was ${(avgAcc * 100).toFixed(1)}%. Poor forecasting leads to either overproduction or lost sales.`,
-                concept: 'Bullwhip Effect — forecast errors amplify upstream'
+                title: 'Forecast variance amplified upstream',
+                description: `Average accuracy was ${(avgAcc * 100).toFixed(1)}%. Large forecast misses force excess stock or lost sales.`,
+                concept: 'Bullwhip Effect'
             });
         }
     }
 
-    // Production efficiency
     if (prodHistory.length > 0) {
         const avgEff = prodHistory.reduce((s, h) => s + h.efficiency, 0) / prodHistory.length;
         const totalScrap = prodHistory.reduce((s, h) => s + h.scrap, 0);
@@ -406,23 +437,22 @@ function generateTakeaways(gameState) {
         if (totalScrap > totalProd * 0.1) {
             takeaways.push({
                 type: 'warning',
-                title: 'High Scrap Rate',
-                description: `${totalScrap} units scrapped (${((totalScrap / (totalProd + totalScrap)) * 100).toFixed(1)}% of planned). Quality investments can reduce waste.`,
-                concept: 'Six Sigma / Quality Control'
+                title: 'Elevated scrap rate',
+                description: `${totalScrap.toLocaleString()} units were scrapped (${((totalScrap / Math.max(1, totalProd + totalScrap)) * 100).toFixed(1)}% of output).`,
+                concept: 'Quality Control & Process Capability'
             });
         }
 
         if (avgEff < 0.6) {
             takeaways.push({
                 type: 'warning',
-                title: 'Low Production Efficiency',
-                description: `Average efficiency of ${(avgEff * 100).toFixed(1)}%. Capacity was underutilized — align MPS with actual demand.`,
-                concept: 'MPS / MRP Planning'
+                title: 'Underutilized plant capacity',
+                description: `Average production efficiency was ${(avgEff * 100).toFixed(1)}%. Match MPS closer to effective demand and material arrivals.`,
+                concept: 'MPS / MRP Synchronization'
             });
         }
     }
 
-    // Material shortages
     const totalShortages = gameState.purchasing.history.reduce((sum, h) => {
         const p = h.results.projections || {};
         return sum + (p.boxShortage || 0) + (p.labelShortage || 0);
@@ -431,28 +461,17 @@ function generateTakeaways(gameState) {
     if (totalShortages > 0) {
         takeaways.push({
             type: 'warning',
-            title: 'Material Shortages Occurred',
-            description: `${totalShortages} units of material shortage over the game. Lead time management and safety stock can prevent this.`,
-            concept: 'EOQ / Reorder Point / Safety Stock'
+            title: 'Raw material shortages',
+            description: `${totalShortages.toLocaleString()} units of material shortage occurred across the campaign.`,
+            concept: 'EOQ, Reorder Point & Lead-Time Planning'
         });
     }
 
-    // Crisis resilience
-    if (gameState.crisisLog.length > 3) {
-        takeaways.push({
-            type: 'info',
-            title: 'Multiple Crises Weathered',
-            description: `${gameState.crisisLog.length} crises occurred. Building resilience through diversified suppliers and buffer inventory is key.`,
-            concept: 'Supply Chain Resilience & Risk Management'
-        });
-    }
-
-    // Supply chain integration
     takeaways.push({
         type: 'info',
-        title: 'Supply Chain Integration',
-        description: 'Each role\'s decisions ripple through the chain: Sales drives demand, Production converts to goods, Purchasing ensures materials, Logistics delivers value.',
-        concept: 'Integrated Supply Chain Management (SCM)'
+        title: 'End-to-end chain integration',
+        description: 'Every department feeds the next with a one-round lag: Sales forecasts demand, Production converts stock, Purchasing guards lead times, and Logistics captures revenue.',
+        concept: 'Integrated Supply Chain Management'
     });
 
     return takeaways;

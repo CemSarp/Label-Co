@@ -1,37 +1,46 @@
-const crypto = require('node:crypto');
+const {
+    sendJson,
+    parseJsonBody,
+    safeEqual,
+    issueAdminToken
+} = require('./_adminAuth');
 
-function sendJson(res, statusCode, payload) {
-    res.statusCode = statusCode;
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store, max-age=0');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.end(JSON.stringify(payload));
-}
+// In-memory sliding-window brute-force throttle per client IP
+const MAX_ATTEMPTS = 5;
+const WINDOW_MS = 15 * 60 * 1000;
+const attemptStore = new Map();
 
-function readBody(req) {
-    return new Promise((resolve, reject) => {
-        let body = '';
-        req.on('data', (chunk) => {
-            body += chunk;
-            if (body.length > 1024) {
-                reject(new Error('Request body too large'));
-                req.destroy();
-            }
-        });
-        req.on('end', () => resolve(body));
-        req.on('error', reject);
-    });
-}
-
-function safeEqual(a, b) {
-    const left = Buffer.from(String(a || ''), 'utf8');
-    const right = Buffer.from(String(b || ''), 'utf8');
-
-    if (left.length !== right.length) {
-        return false;
+function getClientKey(req) {
+    const forwarded = req.headers && (req.headers['x-forwarded-for'] || req.headers['x-real-ip']);
+    if (forwarded) {
+        return String(forwarded).split(',')[0].trim();
     }
+    return (req.socket && req.socket.remoteAddress) || 'local';
+}
 
-    return crypto.timingSafeEqual(left, right);
+function checkRateLimit(clientKey, nowMs) {
+    const entry = attemptStore.get(clientKey);
+    if (!entry || nowMs - entry.windowStart >= WINDOW_MS) {
+        return { blocked: false, remaining: MAX_ATTEMPTS };
+    }
+    if (entry.failures >= MAX_ATTEMPTS) {
+        const retryAfterSec = Math.max(1, Math.ceil((entry.windowStart + WINDOW_MS - nowMs) / 1000));
+        return { blocked: true, retryAfterSec };
+    }
+    return { blocked: false, remaining: MAX_ATTEMPTS - entry.failures };
+}
+
+function recordFailure(clientKey, nowMs) {
+    const entry = attemptStore.get(clientKey);
+    if (!entry || nowMs - entry.windowStart >= WINDOW_MS) {
+        attemptStore.set(clientKey, { failures: 1, windowStart: nowMs });
+    } else {
+        entry.failures += 1;
+    }
+}
+
+function clearFailures(clientKey) {
+    attemptStore.delete(clientKey);
 }
 
 module.exports = async function handler(req, res) {
@@ -44,13 +53,41 @@ module.exports = async function handler(req, res) {
         return sendJson(res, 500, { error: 'Admin PIN is not configured' });
     }
 
-    try {
-        const rawBody = await readBody(req);
-        const payload = rawBody ? JSON.parse(rawBody) : {};
-        const isValid = safeEqual(payload.pin, process.env.ADMIN_PIN);
-
-        return sendJson(res, 200, { valid: isValid });
-    } catch (error) {
-        return sendJson(res, 400, { error: 'Invalid request body' });
+    const nowMs = Date.now();
+    const clientKey = getClientKey(req);
+    const limit = checkRateLimit(clientKey, nowMs);
+    if (limit.blocked) {
+        return sendJson(
+            res,
+            429,
+            { valid: false, error: `Too many invalid attempts. Try again in ${limit.retryAfterSec}s.` },
+            { 'Retry-After': String(limit.retryAfterSec) }
+        );
     }
+
+    try {
+        const payload = await parseJsonBody(req);
+        const isValid = safeEqual(payload && payload.pin, process.env.ADMIN_PIN);
+
+        if (!isValid) {
+            recordFailure(clientKey, nowMs);
+            return sendJson(res, 200, { valid: false });
+        }
+
+        clearFailures(clientKey);
+        const session = issueAdminToken(nowMs);
+        return sendJson(res, 200, {
+            valid: true,
+            adminToken: session.token,
+            expiresAt: session.expiresAt
+        });
+    } catch (error) {
+        const status = error && error.message === 'Request body too large' ? 413 : 400;
+        return sendJson(res, status, { error: status === 413 ? 'Request body too large' : 'Invalid request body' });
+    }
+};
+
+// Exported for deterministic unit tests
+module.exports._resetRateLimiter = function () {
+    attemptStore.clear();
 };

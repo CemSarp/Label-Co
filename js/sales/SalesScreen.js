@@ -2,60 +2,86 @@
 function SalesScreen({ gameState, onSubmitDecision, onBackToHome }) {
     const [forecastValue, setForecastValue] = useState('');
     const [forecastMethod, setForecastMethod] = useState('moving_average');
-    const [strategicChoices, setStrategicChoices] = useState(gameState.nextStrategicChoices || getNextStrategicChoices(gameState));
+    const [strategicChoices, setStrategicChoices] = useState(
+        gameState.nextStrategicChoices || getNextStrategicChoices(gameState)
+    );
     const [movingAveragePeriods, setMovingAveragePeriods] = useState(3);
     const [smoothingAlpha, setSmoothingAlpha] = useState(SALES_CONFIG.smoothingAlpha);
     const [showMethodDetails, setShowMethodDetails] = useState(false);
-    const targetTurn = gameState.currentTurn + 1;
 
-    // Safety check: ensure salesData exists with all required properties
+    const targetTurn = gameState.currentTurn + 1;
+    const totalTurns = getGameTotalTurns(gameState);
+    const upcomingEvent = getUpcomingMarketEvent(gameState);
     const salesData = (gameState && gameState.salesData) || {
         demandHistory: SALES_CONFIG.initialDemandHistory,
         forecastHistory: [],
-        strategicDecisions: {
-            overall_strategy: 'none'
-        }
+        strategicDecisions: { overall_strategy: 'none' }
     };
 
-    // Calculate suggested forecast based on method
+    const investmentEffects = getActiveInvestmentEffects(gameState);
+    const variabilityReduction = (investmentEffects && investmentEffects.demandVariabilityReduction) || 0;
+    const effectiveVariability = Math.max(0.05, SALES_CONFIG.demandVariability - variabilityReduction);
+    const volatilityPct = Math.round(effectiveVariability * 100);
+
     const salesAdvisorHistory = buildSalesAdvisorHistory(gameState, salesData);
     const suggestedForecast = forecastMethod === 'moving_average'
         ? calculateMovingAverage(salesAdvisorHistory, movingAveragePeriods)
         : calculateExponentialSmoothing(salesAdvisorHistory, smoothingAlpha);
 
-    // Calculate total strategic cost
     const totalStrategicCost = getTotalStrategicCost(strategicChoices);
-
-    // Get price multiplier
     const priceMultiplier = getPriceMultiplier(strategicChoices);
-
-    // Calculate potential revenue
-    const potentialRevenue = forecastValue
-        ? parseInt(forecastValue) * SALES_CONFIG.basePrice * priceMultiplier
+    const parsedForecast = Math.max(0, Math.round(Number(forecastValue) || 0));
+    const potentialRevenue = parsedForecast > 0
+        ? Math.round(parsedForecast * SALES_CONFIG.basePrice * priceMultiplier)
         : 0;
+
+    const currentForecast = gameState.currentDemandForecast || gameState.systemRequirement;
     const visibleDemandHistory = salesData.demandHistory.slice(-5);
-    const historicalDemandBars = visibleDemandHistory.map((record, index) => ({
-        ...record,
-        labelTop: 'Previous',
-        labelBottom: `Round ${visibleDemandHistory.length - index}`
-    }));
-    const chartValues = [
-        ...historicalDemandBars.map(r => r.demand),
-        gameState.currentDemandForecast || gameState.systemRequirement,
-        suggestedForecast,
-        parseInt(forecastValue) || 0
-    ].filter(v => v > 0);
-    const minChartDemand = Math.min(...chartValues);
-    const maxChartDemand = Math.max(...chartValues);
-    const chartRange = maxChartDemand - minChartDemand;
-    const getBarHeight = (value) => chartRange > 0
-        ? 110 + ((value - minChartDemand) / chartRange) * 130
-        : 180;
+
+    const seriesBars = [
+        ...visibleDemandHistory.map((record, index) => ({
+            key: `hist-${index}`,
+            value: record.demand,
+            topLabel: `R-${visibleDemandHistory.length - index}`,
+            subLabel: 'Actual',
+            kind: 'history'
+        })),
+        {
+            key: 'current',
+            value: currentForecast,
+            topLabel: `R${gameState.currentTurn}`,
+            subLabel: 'Locked',
+            kind: 'current'
+        },
+        {
+            key: 'suggested',
+            value: suggestedForecast,
+            topLabel: `R${targetTurn}`,
+            subLabel: 'Advisor',
+            kind: 'suggested'
+        },
+        ...(parsedForecast > 0
+            ? [{
+                key: 'yours',
+                value: parsedForecast,
+                topLabel: `R${targetTurn}`,
+                subLabel: 'Your plan',
+                kind: 'yours'
+            }]
+            : [])
+    ];
+
+    const chartValues = seriesBars.map((b) => b.value).filter((v) => v > 0);
+    const maxVal = Math.max(...chartValues, 100);
+    const minVal = Math.max(0, Math.floor((Math.min(...chartValues, maxVal) * 0.75) / 100) * 100);
+    const chartTop = Math.ceil((maxVal * 1.12) / 100) * 100;
+    const chartRange = Math.max(100, chartTop - minVal);
+    const getBarHeight = (value) => Math.max(24, Math.round(((value - minVal) / chartRange) * 200));
 
     const handleSubmit = () => {
-        if (forecastValue && parseInt(forecastValue) > 0) {
+        if (parsedForecast > 0) {
             onSubmitDecision({
-                forecast: parseInt(forecastValue),
+                forecast: parsedForecast,
                 forecastMethod,
                 strategicChoices,
                 targetTurn
@@ -64,362 +90,382 @@ function SalesScreen({ gameState, onSubmitDecision, onBackToHome }) {
     };
 
     return (
-        <div className="min-h-screen bg-gray-50 p-6">
-            {/* Header */}
+        <div className="min-h-screen board-grid-bg px-4 sm:px-6 lg:px-8 py-6">
             <ModuleHeader
-                title="📊 Sales Forecasting"
+                title="Sales & Forecasting"
+                iconKey="trendingUp"
+                accentColor="#1F7A6B"
                 currentTurn={gameState.currentTurn}
+                totalTurns={totalTurns}
+                subtitle={`Forecast Round ${targetTurn} demand and set next round's market strategy`}
                 onBack={onBackToHome}
             />
 
-            <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-4 gap-6">
-                {/* Left Column - Historical Data & Market Info */}
-                <div className="space-y-6">
-                    {/* Market Information */}
-                    <div className="bg-white rounded-xl card-shadow p-6">
-                        <h3 className="text-lg font-bold text-gray-800 mb-4">
-                            📈 Market Information
-                        </h3>
-                        <div className="space-y-2 text-sm">
-                            <div className="flex justify-between p-2 bg-gray-50 rounded">
-                                <span className="text-gray-600">Market Growth Rate:</span>
-                                <span className="font-bold text-green-600">+{SALES_CONFIG.marketGrowthRate * 100}% per round</span>
+            {upcomingEvent && (
+                <div className="max-w-7xl mx-auto mb-5 px-4 py-3 rounded-xl bg-[#FDF3E3] border border-[#B4690E]/30 flex items-center gap-2.5 text-sm text-[#7A4406]">
+                    <Icon name="alert" size={16} className="text-[#B4690E] shrink-0" />
+                    <span>
+                        <strong>Round {upcomingEvent.round} Bulletin — {upcomingEvent.title}:</strong> {upcomingEvent.summary}
+                    </span>
+                </div>
+            )}
+
+            <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 animate-enter">
+                {/* Left Column: Market Brief & Finished Stock */}
+                <div className="lg:col-span-3 space-y-5">
+                    <div className="surface-card rounded-2xl p-5">
+                        <h2 className="font-display text-base font-medium text-[#1C1B18] mb-3.5">
+                            Market parameters
+                        </h2>
+                        <dl className="divide-y divide-[#1C1B18]/10 text-sm">
+                            <div className="py-2 flex justify-between items-center">
+                                <dt className="text-[#57524A]">Market growth</dt>
+                                <dd className="font-mono font-medium text-[#1E7E4E] tabular-nums">
+                                    +{(SALES_CONFIG.marketGrowthRate * 100).toFixed(1)}% / round
+                                </dd>
                             </div>
-                            <div className="flex justify-between p-2 bg-gray-50 rounded">
-                                <span className="text-gray-600">Base Price:</span>
-                                <span className="font-bold">₺{SALES_CONFIG.basePrice}</span>
+                            <div className="py-2 flex justify-between items-center">
+                                <dt className="text-[#57524A]">Base price</dt>
+                                <dd className="font-mono font-medium text-[#1C1B18] tabular-nums">
+                                    ₺{SALES_CONFIG.basePrice}
+                                </dd>
                             </div>
-                            <div className="flex justify-between p-2 bg-gray-50 rounded">
-                                <span className="text-gray-600">Demand Volatility:</span>
-                                <span className="font-bold text-yellow-600">±15%</span>
+                            <div className="py-2 flex justify-between items-center">
+                                <dt className="text-[#57524A]">Demand volatility</dt>
+                                <dd className="font-mono font-medium text-[#B4690E] tabular-nums">
+                                    ±{volatilityPct}%
+                                    {variabilityReduction > 0 && (
+                                        <span className="ml-1 text-[11px] text-[#1E7E4E]">(boosted)</span>
+                                    )}
+                                </dd>
                             </div>
-                            <div className="flex justify-between p-2 bg-blue-50 rounded">
-                                <span className="text-gray-600">Current Round Forecast:</span>
-                                <span className="font-bold text-blue-600">{gameState.currentDemandForecast || gameState.systemRequirement}</span>
+                            <div className="py-2 flex justify-between items-center">
+                                <dt className="text-[#57524A]">Current Round Forecast</dt>
+                                <dd className="font-mono font-medium text-[#1F7A6B] tabular-nums">
+                                    {currentForecast.toLocaleString()}
+                                </dd>
                             </div>
-                            <div className="flex justify-between p-2 bg-green-50 rounded">
-                                <span className="text-gray-600">You Forecast:</span>
-                                <span className="font-bold text-green-600">Next Round</span>
+                            <div className="py-2 flex justify-between items-center">
+                                <dt className="text-[#57524A]">Planning target</dt>
+                                <dd className="font-mono font-medium text-[#1C1B18] tabular-nums">
+                                    Round {targetTurn}
+                                </dd>
                             </div>
-                        </div>
+                        </dl>
                     </div>
 
-                    {/* Warehouse Status */}
-                    <div className="bg-white rounded-xl card-shadow p-6">
-                        <h3 className="text-lg font-bold text-gray-800 mb-4">
-                            🏢 Warehouse Status
-                        </h3>
-                        <div className="p-4 bg-green-50 rounded-lg">
-                            <p className="text-sm text-gray-600 mb-1">Available Finished Products:</p>
-                            <p className="text-3xl font-bold text-green-600">
-                                {gameState.inventory.finishedProducts.toLocaleString()} units
-                            </p>
-                        </div>
-                        <p className="text-xs text-gray-500 mt-3 italic">
-                            Current round demand uses the forecast locked before this round. Your entry prepares the next round.
+                    <div className="surface-card rounded-2xl p-5">
+                        <p className="text-xs text-[#7A746A]">Finished goods available</p>
+                        <p className="font-mono text-2xl font-medium text-[#1E7E4E] tabular-nums mt-1">
+                            {gameState.inventory.finishedProducts.toLocaleString()} <span className="text-sm font-sans text-[#7A746A]">units</span>
+                        </p>
+                        <p className="text-xs text-[#57524A] mt-2 leading-relaxed">
+                            Current round deliveries use the locked forecast ({currentForecast.toLocaleString()} units). Your forecast sets next round's baseline.
                         </p>
                     </div>
-                    <RoleInfoPanel role="Sales" title="How Sales Works">
+
+                    <RoleInfoPanel role="Sales" title="How Sales works">
                         <p>
                             Sales does not change this round's demand. This round already has a locked forecast and Logistics will distribute against that current demand.
                         </p>
                         <p className="mt-2">
-                            Your forecast and strategy are saved for the next round. When the round advances, that saved forecast becomes the active demand forecast used by Production, Purchasing, Logistics, and the forecast accuracy score.
+                            Your forecast and strategy are saved for Round {targetTurn}. When the round advances, that saved forecast becomes the active demand forecast used by Production, Purchasing, Logistics, and the forecast accuracy score.
                         </p>
                     </RoleInfoPanel>
                 </div>
 
-                {/* Middle Column - Demand Trend & Strategic Decisions */}
-                <div className="space-y-6 lg:col-span-2">
-                    {/* Demand Trend Visualization */}
-                    <div className="bg-white rounded-xl card-shadow p-6">
-                        <h3 className="text-lg font-bold text-gray-800 mb-4">
-                            📈 Demand Trend and Forecast Timing
-                        </h3>
-
-                        <div className="flex items-end gap-5 h-96 bg-gray-50 rounded-lg p-5 overflow-x-auto">
-                            {historicalDemandBars.map((record, index) => (
-                                    <div className="flex flex-col items-center min-w-[72px]" key={index}>
-                                        <div className="text-xs font-bold text-gray-700 mb-1">
-                                            {record.demand}
-                                        </div>
-                                        <div
-                                            className="w-12 bg-gradient-to-t from-blue-500 to-blue-300 rounded-t transition-all duration-300"
-                                            style={{ height: `${getBarHeight(record.demand)}px` }}
-                                        ></div>
-                                        <div className="text-xs text-gray-500 mt-2 text-center leading-tight w-20">
-                                            <div>{record.labelTop}</div>
-                                            <div>{record.labelBottom}</div>
-                                        </div>
-                                    </div>
-                            ))}
-
-                            <div className="flex flex-col items-center min-w-[88px]">
-                                <div className="text-xs font-bold text-blue-700 mb-1">
-                                    {gameState.currentDemandForecast || gameState.systemRequirement}
-                                </div>
-                                <div
-                                    className="w-12 bg-gradient-to-t from-indigo-500 to-indigo-300 rounded-t border-2 border-indigo-700 transition-all duration-300"
-                                    style={{ height: `${getBarHeight(gameState.currentDemandForecast || gameState.systemRequirement)}px` }}
-                                ></div>
-                                <div className="text-xs text-indigo-700 mt-2 font-bold text-center leading-tight w-20">
-                                    <div>Current</div>
-                                    <div>Round</div>
-                                </div>
+                {/* Middle Column: Demand Chart & Market Strategy */}
+                <div className="lg:col-span-5 space-y-5">
+                    {/* Crafted Demand Chart */}
+                    <div className="surface-card rounded-2xl p-6">
+                        <div className="flex items-center justify-between gap-3 mb-4">
+                            <div>
+                                <h2 className="font-display text-base font-medium text-[#1C1B18]">
+                                    Demand trajectory
+                                </h2>
+                                <p className="text-xs text-[#7A746A]">
+                                    Last 5 realized rounds, active forecast, and Round {targetTurn} plan
+                                </p>
                             </div>
-
-                            {/* Suggested Forecast bar */}
-                            <div className="flex flex-col items-center opacity-80 min-w-[88px]">
-                                <div className="text-xs font-bold text-green-700 mb-1">
-                                    {suggestedForecast}
-                                </div>
-                                <div
-                                    className="w-12 bg-gradient-to-t from-green-400 to-green-200 rounded-t border-2 border-dotted border-green-500 transition-all duration-300"
-                                    style={{ height: `${getBarHeight(suggestedForecast)}px` }}
-                                ></div>
-                                <div className="text-xs text-green-600 mt-2 font-bold text-center leading-tight w-20">
-                                    <div>Next Round</div>
-                                    <div>Suggested</div>
-                                </div>
+                            <div className="flex items-center gap-3 text-[11px] text-[#57524A]">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="w-2.5 h-2.5 rounded-sm bg-[#D4CCBE]"></span> Actual
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="w-2.5 h-2.5 rounded-sm bg-[#1F7A6B]"></span> Locked
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="w-2.5 h-2.5 rounded-sm bg-[#C84B24]"></span> Your plan
+                                </span>
                             </div>
-
-                            {/* Forecast prediction bar */}
-                            {forecastValue && parseInt(forecastValue) > 0 && (
-                                <div className="flex flex-col items-center min-w-[88px]">
-                                    <div className="text-xs font-bold text-purple-700 mb-1">
-                                        {forecastValue}
-                                    </div>
-                                    <div
-                                        className="w-12 bg-gradient-to-t from-purple-500 to-purple-300 rounded-t border-2 border-dashed border-purple-600 transition-all duration-300"
-                                        style={{ height: `${getBarHeight(parseInt(forecastValue))}px` }}
-                                    ></div>
-                                    <div className="text-xs text-purple-600 mt-2 font-bold text-center leading-tight w-20">
-                                        <div>Next Round</div>
-                                        <div>Your Forecast</div>
-                                    </div>
-                                </div>
-                            )}
                         </div>
-                        <p className="text-xs text-gray-500 mt-3">
-                            The blue bars are the last 5 previous rounds, numbered relative to the current round. The indigo bar is the current locked forecast. Green and purple are next-round planning values.
-                        </p>
+
+                        <div className="relative rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/10 px-4 pt-6 pb-4">
+                            {/* Reference grid lines */}
+                            <div className="pointer-events-none absolute inset-x-3 top-6 bottom-14 flex flex-col justify-between">
+                                {[chartTop, Math.round((chartTop + minVal) / 2), minVal].map((tick, idx) => (
+                                    <div key={idx} className="flex items-center gap-1.5">
+                                        <span className="font-mono text-[10px] text-[#7A746A] w-8 text-right tabular-nums">
+                                            {tick}
+                                        </span>
+                                        <div className="flex-1 border-t border-dashed border-[#1C1B18]/10" />
+                                    </div>
+                                ))}
+                            </div>
+
+                            <div className="relative flex items-end justify-between gap-1.5 pl-9 h-[244px]">
+                                {seriesBars.map((bar) => {
+                                    const barStyle =
+                                        bar.kind === 'history'
+                                            ? 'bg-[#CFC7B8]'
+                                            : bar.kind === 'current'
+                                                ? 'bg-[#1F7A6B]'
+                                                : bar.kind === 'suggested'
+                                                    ? 'bg-[#FDFBF7] border-2 border-dashed border-[#1F7A6B]'
+                                                    : 'bg-[#C84B24]';
+
+                                    const valueColor =
+                                        bar.kind === 'yours'
+                                            ? 'text-[#C84B24]'
+                                            : bar.kind === 'current' || bar.kind === 'suggested'
+                                                ? 'text-[#1F7A6B]'
+                                                : 'text-[#57524A]';
+
+                                    return (
+                                        <div key={bar.key} className="flex-1 min-w-0 flex flex-col items-center justify-end h-full">
+                                            <span className={`font-mono text-[10px] font-medium tabular-nums mb-1.5 whitespace-nowrap ${valueColor}`}>
+                                                {bar.value.toLocaleString()}
+                                            </span>
+                                            <div
+                                                className={`w-full max-w-[38px] rounded-t-md transition-[height] duration-200 ${barStyle}`}
+                                                style={{ height: `${getBarHeight(bar.value)}px` }}
+                                            />
+                                            <div className="mt-2 text-center leading-tight">
+                                                <span className="font-mono text-[10px] text-[#1C1B18] block">{bar.topLabel}</span>
+                                                <span className="text-[9.5px] text-[#7A746A] block truncate">{bar.subLabel}</span>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
                     </div>
 
-                    {/* Strategic Decisions */}
-                    <div className="bg-white rounded-xl card-shadow p-6">
-                        <h3 className="text-lg font-bold text-gray-800 mb-4">
-                            💡 Strategic Decisions
-                        </h3>
-                        <p className="text-xs text-gray-500 mb-2">
-                            Make strategic choices that could impact other departments
+                    {/* Market Strategy */}
+                    <div className="surface-card rounded-2xl p-6">
+                        <h2 className="font-display text-base font-medium text-[#1C1B18]">
+                            Market strategy for Round {targetTurn}
+                        </h2>
+                        <p className="text-xs text-[#7A746A] mt-0.5 mb-4">
+                            Applies next round across demand volume, selling price, scrap reduction, and transport discount
                         </p>
 
-                        <div className="space-y-4">
-                            {STRATEGIC_DECISIONS.map((decision) => (
-                                <div key={decision.id} className="border border-gray-200 rounded-lg p-3">
-                                    <h4 className="font-bold text-gray-800 mb-1 text-sm">
-                                        {decision.question}
-                                    </h4>
-                                    <p className="text-xs text-gray-500 mb-2">
-                                        {decision.description}
-                                    </p>
-
-                                    <div className="space-y-2">
-                                        {decision.options.map((option) => (
-                                            <button
-                                                key={option.value}
-                                                onClick={() => setStrategicChoices({
+                        <div className="space-y-2.5">
+                            {STRATEGIC_DECISIONS.map((decision) =>
+                                decision.options.map((option) => {
+                                    const selected = strategicChoices[decision.id] === option.value;
+                                    return (
+                                        <button
+                                            key={option.value}
+                                            type="button"
+                                            onClick={() =>
+                                                setStrategicChoices({
                                                     ...strategicChoices,
                                                     [decision.id]: option.value
-                                                })}
-                                                className={`w-full p-2 rounded-lg border-2 transition-all text-left ${strategicChoices[decision.id] === option.value
-                                                    ? 'border-purple-500 bg-purple-50'
-                                                    : 'border-gray-200 hover:border-purple-300'
-                                                    }`}
-                                            >
-                                                <div className="flex justify-between items-start">
-                                                    <div>
-                                                        <p className="font-semibold text-xs text-gray-800">
-                                                            {option.label}
-                                                        </p>
-                                                        <p className="text-[10px] text-gray-600 mt-1">
-                                                            {option.effect}
-                                                        </p>
-                                                    </div>
-                                                    {option.cost > 0 && (
-                                                        <span className="text-xs font-bold text-red-600">
-                                                            ₺{option.cost.toLocaleString()}
-                                                        </span>
-                                                    )}
+                                                })
+                                            }
+                                            className={`w-full p-4 rounded-xl border text-left transition-[border-color,background-color] duration-150 ${
+                                                selected
+                                                    ? 'border-[#1F7A6B] bg-[#EEF7F5] ring-1 ring-[#1F7A6B]'
+                                                    : 'border-[#1C1B18]/10 bg-[#FDFBF7] hover:border-[#1C1B18]/30'
+                                            }`}
+                                        >
+                                            <div className="flex items-start justify-between gap-3">
+                                                <div>
+                                                    <p className="text-sm font-medium text-[#1C1B18]">{option.label}</p>
+                                                    <p className="text-xs text-[#57524A] mt-1 leading-relaxed">{option.effect}</p>
                                                 </div>
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-                            ))}
+                                                <span className="font-mono text-xs font-medium tabular-nums shrink-0 text-[#57524A]">
+                                                    {option.cost > 0 ? `₺${option.cost.toLocaleString()}` : '₺0'}
+                                                </span>
+                                            </div>
+                                        </button>
+                                    );
+                                })
+                            )}
                         </div>
                     </div>
                 </div>
 
-                {/* Right Column - Forecast Method, Input & Summary */}
-                <div className="space-y-6">
-                    {/* Forecast Method Selection */}
-                    <div className="bg-white rounded-xl card-shadow p-6">
-                        <div className="flex justify-between items-center mb-4">
-                            <h3 className="text-lg font-bold text-gray-800">
-                                🧮 Forecast Method
-                            </h3>
+                {/* Right Column: Forecast Method, Entry & Submit */}
+                <div className="lg:col-span-4 space-y-5">
+                    <div className="surface-card rounded-2xl p-5">
+                        <div className="flex items-center justify-between mb-3.5">
+                            <h2 className="font-display text-base font-medium text-[#1C1B18]">
+                                Forecasting advisor
+                            </h2>
                             <button
+                                type="button"
                                 onClick={() => setShowMethodDetails(!showMethodDetails)}
-                                className="text-purple-600 text-sm font-medium hover:underline"
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#C84B24] hover:underline"
                             >
-                                Change Parameters
+                                <Icon name="sliders" size={14} />
+                                <span>{showMethodDetails ? 'Hide parameters' : 'Tune parameters'}</span>
                             </button>
                         </div>
 
-                        <div className="space-y-3">
+                        <div className="grid grid-cols-2 gap-2.5">
                             <button
+                                type="button"
                                 onClick={() => setForecastMethod('moving_average')}
-                                className={`w-full p-4 rounded-lg border-2 transition-all ${forecastMethod === 'moving_average'
-                                    ? 'border-purple-500 bg-purple-50'
-                                    : 'border-gray-200 hover:border-purple-300'
-                                    }`}
+                                className={`p-3.5 rounded-xl border text-left transition-colors ${
+                                    forecastMethod === 'moving_average'
+                                        ? 'border-[#1C1B18] bg-[#1C1B18] text-[#F4F1EA]'
+                                        : 'border-[#1C1B18]/10 bg-[#F4F1EA] text-[#1C1B18] hover:border-[#1C1B18]/30'
+                                }`}
                             >
-                                <p className="font-bold text-gray-800">Moving Average</p>
-                                <p className="text-xs text-gray-600 mt-1">
-                                    Average of last {movingAveragePeriods} rounds
+                                <p className="text-sm font-medium">Moving average</p>
+                                <p className={`text-xs mt-0.5 font-mono tabular-nums ${forecastMethod === 'moving_average' ? 'text-[#A69F93]' : 'text-[#7A746A]'}`}>
+                                    N = {movingAveragePeriods} rounds
                                 </p>
                             </button>
 
                             <button
+                                type="button"
                                 onClick={() => setForecastMethod('exponential_smoothing')}
-                                className={`w-full p-4 rounded-lg border-2 transition-all ${forecastMethod === 'exponential_smoothing'
-                                    ? 'border-purple-500 bg-purple-50'
-                                    : 'border-gray-200 hover:border-purple-300'
-                                    }`}
+                                className={`p-3.5 rounded-xl border text-left transition-colors ${
+                                    forecastMethod === 'exponential_smoothing'
+                                        ? 'border-[#1C1B18] bg-[#1C1B18] text-[#F4F1EA]'
+                                        : 'border-[#1C1B18]/10 bg-[#F4F1EA] text-[#1C1B18] hover:border-[#1C1B18]/30'
+                                }`}
                             >
-                                <p className="font-bold text-gray-800">Exponential Smoothing</p>
-                                <p className="text-xs text-gray-600 mt-1">
-                                    Weighted recent data (α={smoothingAlpha.toFixed(1)})
+                                <p className="text-sm font-medium">Exp. smoothing</p>
+                                <p className={`text-xs mt-0.5 font-mono tabular-nums ${forecastMethod === 'exponential_smoothing' ? 'text-[#A69F93]' : 'text-[#7A746A]'}`}>
+                                    α = {smoothingAlpha.toFixed(1)}
                                 </p>
                             </button>
                         </div>
 
                         {showMethodDetails && (
-                            <div className="mt-4 p-4 bg-gray-50 rounded-lg border border-gray-200">
+                            <div className="mt-3.5 p-3.5 rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/10 space-y-2.5">
                                 {forecastMethod === 'moving_average' ? (
-                                    <div>
-                                        <div className="mb-4">
-                                            <label className="block text-xs font-bold text-gray-700 mb-1">Moving Average Periods (N): {movingAveragePeriods}</label>
-                                            <input type="range" min="1" max="10" value={movingAveragePeriods} onChange={e => setMovingAveragePeriods(parseInt(e.target.value))} className="w-full" />
+                                    <>
+                                        <div className="flex justify-between text-xs">
+                                            <label htmlFor="ma-slider" className="font-medium text-[#1C1B18]">Window (N)</label>
+                                            <span className="font-mono tabular-nums text-[#57524A]">{movingAveragePeriods} rounds</span>
                                         </div>
-                                        <p className="text-sm font-mono text-gray-700 mb-2">
-                                            F<sub>t</sub> = (Sum of last {movingAveragePeriods} periods) / {movingAveragePeriods}
+                                        <input
+                                            id="ma-slider"
+                                            type="range"
+                                            min="1"
+                                            max="10"
+                                            value={movingAveragePeriods}
+                                            onChange={(e) => setMovingAveragePeriods(parseInt(e.target.value, 10))}
+                                            className="w-full"
+                                        />
+                                        <p className="font-mono text-[11px] text-[#57524A]">
+                                            F(t+1) = Sum of last {movingAveragePeriods} periods / {movingAveragePeriods}
                                         </p>
-                                        <p className="text-xs font-mono text-purple-600 mt-2 font-bold">
-                                            Suggested: {suggestedForecast}
-                                        </p>
-                                    </div>
+                                    </>
                                 ) : (
-                                    <div>
-                                        <div className="mb-4">
-                                            <label className="block text-xs font-bold text-gray-700 mb-1">Smoothing Factor (α): {smoothingAlpha.toFixed(2)}</label>
-                                            <input type="range" min="0.1" max="1.0" step="0.1" value={smoothingAlpha} onChange={e => setSmoothingAlpha(parseFloat(e.target.value))} className="w-full" />
+                                    <>
+                                        <div className="flex justify-between text-xs">
+                                            <label htmlFor="alpha-slider" className="font-medium text-[#1C1B18]">Smoothing factor (α)</label>
+                                            <span className="font-mono tabular-nums text-[#57524A]">{smoothingAlpha.toFixed(1)}</span>
                                         </div>
-                                        <p className="text-sm font-mono text-gray-700 mb-2">
-                                            F<sub>t</sub> = &alpha; &times; D<sub>t-1</sub> + (1 - &alpha;) &times; F<sub>t-1</sub>
+                                        <input
+                                            id="alpha-slider"
+                                            type="range"
+                                            min="0.1"
+                                            max="1.0"
+                                            step="0.1"
+                                            value={smoothingAlpha}
+                                            onChange={(e) => setSmoothingAlpha(parseFloat(e.target.value))}
+                                            className="w-full"
+                                        />
+                                        <p className="font-mono text-[11px] text-[#57524A]">
+                                            F(t+1) = α × D(t) + (1 − α) × F(t)
                                         </p>
-                                        <p className="text-xs font-mono text-purple-600 mt-2 font-bold">
-                                            Suggested: {suggestedForecast}
-                                        </p>
-                                    </div>
+                                    </>
                                 )}
                             </div>
                         )}
+
+                        <div className="mt-3.5 p-3.5 rounded-xl bg-[#EEF7F5] border border-[#1F7A6B]/20 flex items-center justify-between gap-3">
+                            <div>
+                                <p className="text-xs text-[#1F7A6B]">Advisor estimate</p>
+                                <p className="font-mono text-xl font-medium text-[#1C1B18] tabular-nums">
+                                    {suggestedForecast.toLocaleString()} units
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setForecastValue(String(suggestedForecast))}
+                                className="px-3 py-1.5 rounded-lg bg-[#1F7A6B] text-white text-xs font-medium hover:bg-[#186357] active:scale-[0.98] transition-[background-color,transform] duration-150"
+                            >
+                                Apply value
+                            </button>
+                        </div>
                     </div>
 
-                    {/* Forecast Input */}
-                    <div className="bg-white rounded-xl card-shadow p-6">
-                        <h3 className="text-lg font-bold text-gray-800 mb-4">
-                            📝 Your Forecast
-                        </h3>
+                    {/* Forecast Entry */}
+                    <div className="surface-card rounded-2xl p-5 space-y-4">
+                        <div>
+                            <label htmlFor="sales-forecast-input" className="font-display text-base font-medium text-[#1C1B18] block">
+                                Demand forecast for Round {targetTurn}
+                            </label>
+                            <p className="text-xs text-[#7A746A] mt-0.5">
+                                Expected band: {Math.floor(suggestedForecast * (1 - effectiveVariability)).toLocaleString()} – {Math.ceil(suggestedForecast * (1 + effectiveVariability)).toLocaleString()} units
+                            </p>
+                        </div>
 
-                        <label className="block text-gray-700 font-medium mb-2">
-                            Demand Forecast for Next Round
-                        </label>
                         <input
+                            id="sales-forecast-input"
                             type="number"
                             value={forecastValue}
                             onChange={(e) => setForecastValue(e.target.value)}
-                            className="w-full border-2 border-gray-300 rounded-lg px-4 py-3 text-lg focus:border-purple-500 focus:outline-none"
-                            placeholder="Enter demand forecast"
-                            min="0"
+                            className="w-full rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/15 px-4 py-3 font-mono text-xl font-medium text-[#1C1B18] tabular-nums focus:bg-[#FDFBF7]"
+                            placeholder={String(suggestedForecast)}
+                            min="1"
                         />
-                        <p className="text-xs text-gray-500 mt-1">
-                            Suggested: {suggestedForecast} units (uses previous demand plus the current locked forecast; range: {Math.floor(suggestedForecast * 0.85)} - {Math.ceil(suggestedForecast * 1.15)})
-                        </p>
 
-                        {forecastValue && parseInt(forecastValue) > 0 && (
-                            <div className="mt-4 p-4 bg-blue-50 rounded-lg">
-                                <p className="text-sm text-gray-600 mb-1">Potential Revenue:</p>
-                                <p className="text-2xl font-bold text-blue-600">
-                                    ₺{potentialRevenue.toLocaleString()}
-                                </p>
-                                <p className="text-xs text-gray-500 mt-1">
-                                    ({forecastValue} planned units × ₺{(SALES_CONFIG.basePrice * priceMultiplier).toFixed(2)})
-                                </p>
+                        {parsedForecast > 0 && (
+                            <div className="p-3.5 rounded-xl bg-[#F4F1EA] space-y-1.5 text-sm">
+                                <div className="flex justify-between">
+                                    <span className="text-[#57524A]">Projected revenue</span>
+                                    <span className="font-mono font-medium text-[#1E7E4E] tabular-nums">
+                                        ₺{potentialRevenue.toLocaleString()}
+                                    </span>
+                                </div>
+                                <div className="flex justify-between text-xs text-[#7A746A]">
+                                    <span>Unit selling price</span>
+                                    <span className="font-mono tabular-nums">
+                                        ₺{(SALES_CONFIG.basePrice * priceMultiplier).toFixed(2)} / unit
+                                    </span>
+                                </div>
+                                <div className="flex justify-between text-xs text-[#7A746A]">
+                                    <span>Strategy fee (next round)</span>
+                                    <span className="font-mono tabular-nums">
+                                        ₺{totalStrategicCost.toLocaleString()}
+                                    </span>
+                                </div>
                             </div>
                         )}
-                    </div>
 
-                    {/* Strategic Decisions Summary */}
-                    <div className="bg-white rounded-xl card-shadow p-6">
-                        <h3 className="text-lg font-bold text-gray-800 mb-4">
-                            💰 Decision Cost Summary
-                        </h3>
-
-                        <div className="space-y-2 text-sm">
-                            {Object.entries(strategicChoices).map(([key, value]) => {
-                                const decision = STRATEGIC_DECISIONS.find(d => d.id === key);
-                                if (!decision) return null;
-
-                                const option = decision.options.find(o => o.value === value);
-                                if (!option || !option.cost || option.cost === 0) return null;
-
-                                return (
-                                    <div key={key} className="flex justify-between p-2 bg-gray-50 rounded">
-                                        <span className="text-gray-600 text-xs">{decision.question}:</span>
-                                        <span className="font-bold text-red-600 text-xs">
-                                            ₺{(option.cost || 0).toLocaleString()}
-                                        </span>
-                                    </div>
-                                );
-                            })}
-                        </div>
-
-                        <div className="mt-4 pt-4 border-t border-gray-200">
-                            <div className="flex justify-between">
-                                <span className="font-bold text-gray-800">Total Investment:</span>
-                                <span className="text-xl font-bold text-purple-600">
-                                    ₺{(totalStrategicCost || 0).toLocaleString()}
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Submit Button */}
-                    <button
-                        onClick={handleSubmit}
-                        disabled={!forecastValue || parseInt(forecastValue) <= 0}
-                        className={`w-full py-4 rounded-xl font-bold text-lg transition-all ${forecastValue && parseInt(forecastValue) > 0
-                            ? 'gradient-bg text-white hover:shadow-2xl transform hover:scale-105'
-                            : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                        <button
+                            type="button"
+                            onClick={handleSubmit}
+                            disabled={parsedForecast <= 0}
+                            className={`w-full py-3.5 px-5 rounded-xl font-medium text-base inline-flex items-center justify-center gap-2 transition-[background-color,transform] duration-150 ${
+                                parsedForecast > 0
+                                    ? 'bg-[#C84B24] hover:bg-[#A93D1B] text-white active:scale-[0.98]'
+                                    : 'bg-[#DFD7C8] text-[#7A746A] cursor-not-allowed'
                             }`}
-                    >
-                        {forecastValue && parseInt(forecastValue) > 0
-                            ? 'Submit Forecast and Continue'
-                            : 'Enter forecast to continue'}
-                    </button>
+                        >
+                            <span>{parsedForecast > 0 ? 'Submit Round ' + targetTurn + ' forecast' : 'Enter forecast units'}</span>
+                            {parsedForecast > 0 && <Icon name="arrowRight" size={17} />}
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

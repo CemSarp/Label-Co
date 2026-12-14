@@ -1,0 +1,1410 @@
+{
+  "version": "1.0.0",
+  "project": {
+    "name": "Label & Co. — Supply Chain Simulation",
+    "languages": [
+      "JavaScript",
+      "HTML",
+      "CSS",
+      "Markdown"
+    ],
+    "frameworks": [
+      "React 18",
+      "Tailwind CSS",
+      "Firebase Firestore",
+      "Vercel Serverless"
+    ],
+    "description": "Interactive 8/12/20-round Industrial Engineering supply chain strategy simulation game with four coupled departments, foreshadowed Market Events, parallel Purchasing/Logistics handoffs, synchronized 4-player board votes, Firestore security rules, and an HMAC-authenticated instructor leaderboard.",
+    "analyzedAt": "2026-12-14T12:23:25.093Z",
+    "gitCommitHash": "762e7ed5b05d1033216d60865f3cb9eed904992d"
+  },
+  "nodes": [
+    {
+      "id": "file:index.html",
+      "type": "file",
+      "name": "index.html",
+      "filePath": "index.html",
+      "summary": "Zero-build browser entry point loading React 18, Tailwind CSS, Babel Standalone, Firebase SDK, design tokens, and all modules in dependency order.",
+      "tags": [
+        "entry",
+        "html",
+        "design-tokens"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:app.js",
+      "type": "file",
+      "name": "app.js",
+      "filePath": "app.js",
+      "summary": "Thin React UI shell and screen router orchestrating solo and multiplayer flows, delegating all domain math to SimulationEngine.",
+      "tags": [
+        "orchestrator",
+        "react",
+        "routing",
+        "tested"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:js/config/gameConfig.js",
+      "type": "file",
+      "name": "gameConfig.js",
+      "filePath": "js/config/gameConfig.js",
+      "summary": "Central economic constants (12-round default, 8/12/20 presets, 16k overhead, 1400 cap, 600/1200 trucks), 6 foreshadowed Market Events, suppliers, cities, crises, investments, and createInitialGameState().",
+      "tags": [
+        "config",
+        "economy",
+        "state-factory",
+        "tested"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:js/shared/helpers.js",
+      "type": "file",
+      "name": "helpers.js",
+      "filePath": "js/shared/helpers.js",
+      "summary": "Forecasting calculators (Moving Average, Exponential Smoothing, Linear Regression), deterministic demand scenario resolver, and rollPlanningTargetsForward.",
+      "tags": [
+        "forecasting",
+        "math",
+        "deterministic-seed",
+        "tested"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:js/engine/simulationEngine.js",
+      "type": "file",
+      "name": "simulationEngine.js",
+      "filePath": "js/engine/simulationEngine.js",
+      "summary": "Pure deterministic simulation engine handling all four department decisions, crisis rolls, financial closing, lost-sales penalties, investment votes, and round advancement.",
+      "tags": [
+        "engine",
+        "domain-core",
+        "pure",
+        "tested"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:js/purchasing/purchasingCalculator.js",
+      "type": "file",
+      "name": "purchasingCalculator.js",
+      "filePath": "js/purchasing/purchasingCalculator.js",
+      "summary": "Pure procurement calculator applying active Supplier Partnership discounts/lead-time reductions, bulk tiers, 10% bundling, storage/overflow costs, and EOQ advisor.",
+      "tags": [
+        "purchasing",
+        "eoq",
+        "pure",
+        "tested"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:js/logistics/logisticsRouter.js",
+      "type": "file",
+      "name": "logisticsRouter.js",
+      "filePath": "js/logistics/logisticsRouter.js",
+      "summary": "Pure VRP router implementing distance scaling, depot-inclusive route evaluation, 40-hour speed constraint validation, logistics discounts, and Clarke-Wright savings.",
+      "tags": [
+        "logistics",
+        "vrp",
+        "clarke-wright",
+        "pure",
+        "tested"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:js/config/firebaseConfig.js",
+      "type": "file",
+      "name": "firebaseConfig.js",
+      "filePath": "js/config/firebaseConfig.js",
+      "summary": "Fetches runtime Firebase web configuration from /api/runtime-config, generates 6-character room codes, and defines department role metadata.",
+      "tags": [
+        "firebase",
+        "multiplayer",
+        "config"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:js/firebase/firebaseService.js",
+      "type": "file",
+      "name": "firebaseService.js",
+      "filePath": "js/firebase/firebaseService.js",
+      "summary": "Transactional Firestore sync supporting parallel Purchasing & Logistics handoffs, pause/resume, 4-player investment voting, class reconnection, and stale-write-safe state merges.",
+      "tags": [
+        "firebase",
+        "firestore",
+        "multiplayer",
+        "tested"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "endpoint:api/runtime-config.js",
+      "type": "endpoint",
+      "name": "runtime-config.js",
+      "filePath": "api/runtime-config.js",
+      "summary": "Vercel GET serverless endpoint returning public Firebase web config from environment variables with no-store cache headers.",
+      "tags": [
+        "api",
+        "vercel",
+        "config"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "endpoint:api/verify-instructor-pin.js",
+      "type": "endpoint",
+      "name": "verify-instructor-pin.js",
+      "filePath": "api/verify-instructor-pin.js",
+      "summary": "Rate-limited (5 failures / 15 min per IP -> 429) constant-time instructor PIN verifier that issues a 4-hour HMAC-SHA256 admin session token.",
+      "tags": [
+        "api",
+        "vercel",
+        "auth",
+        "tested"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:js/shared/Icons.js",
+      "type": "file",
+      "name": "Icons.js",
+      "filePath": "js/shared/Icons.js",
+      "summary": "Unified Lucide-style inline SVG icon set and geometric Label & Co. BrandMark.",
+      "tags": [
+        "ui",
+        "icons",
+        "svg"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:js/shared/ModuleHeader.js",
+      "type": "file",
+      "name": "ModuleHeader.js",
+      "filePath": "js/shared/ModuleHeader.js",
+      "summary": "Shared top workbench header displaying department accent icon, round stamp, subtitle, and return button.",
+      "tags": [
+        "ui",
+        "layout",
+        "tested"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:js/shared/RoleInfoPanel.js",
+      "type": "file",
+      "name": "RoleInfoPanel.js",
+      "filePath": "js/shared/RoleInfoPanel.js",
+      "summary": "Accessible collapsible role brief card explaining department timing and one-round lag rules.",
+      "tags": [
+        "ui",
+        "help"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:js/shared/InfoSidebar.js",
+      "type": "file",
+      "name": "InfoSidebar.js",
+      "filePath": "js/shared/InfoSidebar.js",
+      "summary": "Collapsible charcoal operations telemetry sidebar exposing 8 live panels (Company, Inventory, Demand, Production, Supply, Delivery, Crises, Investments).",
+      "tags": [
+        "ui",
+        "telemetry",
+        "sidebar"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:js/shared/ModeSelectScreen.js",
+      "type": "file",
+      "name": "ModeSelectScreen.js",
+      "filePath": "js/shared/ModeSelectScreen.js",
+      "summary": "Asymmetric game landing screen introducing the 4-station supply chain loop and launching Solo Campaign or Team & Classroom multiplayer.",
+      "tags": [
+        "ui",
+        "landing",
+        "screen"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:js/shared/HomeScreen.js",
+      "type": "file",
+      "name": "HomeScreen.js",
+      "filePath": "js/shared/HomeScreen.js",
+      "summary": "Operations Command Board with 20-round campaign track, live handoff strip, 4 department stations, and Resolve Round dispatch bar.",
+      "tags": [
+        "ui",
+        "dashboard",
+        "screen"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:js/shared/RoundSummaryScreen.js",
+      "type": "file",
+      "name": "RoundSummaryScreen.js",
+      "filePath": "js/shared/RoundSummaryScreen.js",
+      "summary": "Unified end-of-round summary displaying market demand realization, alerts, 4-department cards, and a reconciling financial closing ledger.",
+      "tags": [
+        "ui",
+        "summary",
+        "financials",
+        "tested"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:js/shared/InvestmentVoteScreen.js",
+      "type": "file",
+      "name": "InvestmentVoteScreen.js",
+      "filePath": "js/shared/InvestmentVoteScreen.js",
+      "summary": "Strategic boardroom vote presented after Rounds 4, 8, 12, and 16 to fund 4-round company upgrades or skip.",
+      "tags": [
+        "ui",
+        "investment",
+        "screen"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:js/sales/SalesScreen.js",
+      "type": "file",
+      "name": "SalesScreen.js",
+      "filePath": "js/sales/SalesScreen.js",
+      "summary": "Sales workbench featuring demand trajectory bar chart, tunable Moving Average and Exponential Smoothing advisors, and next-round market strategy picker.",
+      "tags": [
+        "ui",
+        "sales",
+        "forecasting",
+        "tested"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:js/production/ProductionScreen.js",
+      "type": "file",
+      "name": "ProductionScreen.js",
+      "filePath": "js/production/ProductionScreen.js",
+      "summary": "Production floor workbench displaying automatic current-round execution, raw/finished stock, next-round MPS input, MRP net needs, and permanent capacity expansions.",
+      "tags": [
+        "ui",
+        "production",
+        "mrp",
+        "tested"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:js/production/FinalSummary.js",
+      "type": "file",
+      "name": "FinalSummary.js",
+      "filePath": "js/production/FinalSummary.js",
+      "summary": "End-of-campaign debrief featuring a stamped A-F grade seal, SVG net worth trajectory chart, 4-department KPI breakdowns, IE takeaways, and print layout.",
+      "tags": [
+        "ui",
+        "report",
+        "charts"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:js/purchasing/PurchasingScreen.js",
+      "type": "file",
+      "name": "PurchasingScreen.js",
+      "filePath": "js/purchasing/PurchasingScreen.js",
+      "summary": "Procurement desk powered by PurchasingCalculator with one-click EOQ advisor apply, Supplier Partnership banner, Round T+1 coverage preview, and warehouse upgrades.",
+      "tags": [
+        "ui",
+        "purchasing",
+        "eoq",
+        "tested"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:js/logistics/TurkeyMap.js",
+      "type": "file",
+      "name": "TurkeyMap.js",
+      "filePath": "js/logistics/TurkeyMap.js",
+      "summary": "Interactive cartographic SVG map of Anatolia displaying company depot, highway corridors, 20 cities, numbered route pins, and live 40-hour clock gauge.",
+      "tags": [
+        "ui",
+        "logistics",
+        "svg-map"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:js/logistics/LogisticsScreen.js",
+      "type": "file",
+      "name": "LogisticsScreen.js",
+      "filePath": "js/logistics/LogisticsScreen.js",
+      "summary": "Fleet dispatch workbench combining owned garage management, Clarke-Wright auto-routing, cruise-speed slider, permanent truck purchases, and LogisticsRouter constraints.",
+      "tags": [
+        "ui",
+        "logistics",
+        "vrp",
+        "tested"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:js/screens/LobbyScreen.js",
+      "type": "file",
+      "name": "LobbyScreen.js",
+      "filePath": "js/screens/LobbyScreen.js",
+      "summary": "Multiplayer hub for joining classroom tournaments, creating/joining independent 4-player rooms, and verifying instructor PINs.",
+      "tags": [
+        "ui",
+        "multiplayer",
+        "lobby"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:js/screens/ClassLobbyScreen.js",
+      "type": "file",
+      "name": "ClassLobbyScreen.js",
+      "filePath": "js/screens/ClassLobbyScreen.js",
+      "summary": "Real-time class team browser allowing students to pick an open seat or reclaim a disconnected role.",
+      "tags": [
+        "ui",
+        "classroom",
+        "lobby"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:js/screens/WaitingRoomScreen.js",
+      "type": "file",
+      "name": "WaitingRoomScreen.js",
+      "filePath": "js/screens/WaitingRoomScreen.js",
+      "summary": "Pre-game 4-seat waiting room displaying copyable room code, live player roster, and Start Game control.",
+      "tags": [
+        "ui",
+        "multiplayer",
+        "waiting"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:js/screens/WaitingForPlayersScreen.js",
+      "type": "file",
+      "name": "WaitingForPlayersScreen.js",
+      "filePath": "js/screens/WaitingForPlayersScreen.js",
+      "summary": "Synchronized submission checklist waiting for all four roles before triggering round resolution.",
+      "tags": [
+        "ui",
+        "multiplayer",
+        "sync"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:js/screens/AdminPanelScreen.js",
+      "type": "file",
+      "name": "AdminPanelScreen.js",
+      "filePath": "js/screens/AdminPanelScreen.js",
+      "summary": "Server-verified instructor command center with sortable live leaderboard (Net Worth, Composite Score, Service Level, Round), per-round submission badges, team inspector drawer, Pause/Resume Class, CSV export, and DB cleanup.",
+      "tags": [
+        "ui",
+        "classroom",
+        "admin"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:tests/workflow-planning.test.js",
+      "type": "file",
+      "name": "workflow-planning.test.js",
+      "filePath": "tests/workflow-planning.test.js",
+      "summary": "Zero-dependency Node.js test suite (17 tests) verifying planning lag, deterministic class seeds, SimulationEngine, PurchasingCalculator, LogisticsRouter, Firestore merges, and PIN API.",
+      "tags": [
+        "test",
+        "unit-test",
+        "integration"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "config:vercel.json",
+      "type": "config",
+      "name": "vercel.json",
+      "filePath": "vercel.json",
+      "summary": "Vercel deployment headers configuring nosniff, Referrer-Policy, Permissions-Policy, and API no-store caching.",
+      "tags": [
+        "config",
+        "deployment",
+        "security"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:.env.example",
+      "type": "config",
+      "name": ".env.example",
+      "filePath": ".env.example",
+      "summary": "Template listing required Firebase web configuration variables and ADMIN_PIN for Vercel deployment.",
+      "tags": [
+        "config",
+        "env"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:.gitignore",
+      "type": "config",
+      "name": ".gitignore",
+      "filePath": ".gitignore",
+      "summary": "Git ignore rules excluding environment files, OS artifacts, Vercel metadata, and build directories.",
+      "tags": [
+        "config",
+        "git"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:.vscode/settings.json",
+      "type": "config",
+      "name": "settings.json",
+      "filePath": ".vscode/settings.json",
+      "summary": "Workspace editor preferences for VS Code.",
+      "tags": [
+        "config",
+        "editor"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": "README.md",
+      "summary": "Primary project documentation with live desktop screenshots, economic formulas, quick-start instructions, testing guide, and Vercel deployment setup.",
+      "tags": [
+        "docs",
+        "readme"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:ARCHITECTURE.md",
+      "type": "document",
+      "name": "ARCHITECTURE.md",
+      "filePath": "ARCHITECTURE.md",
+      "summary": "Technical architecture overview detailing pure domain modules, script load order, serverless endpoints, and classroom seed fairness.",
+      "tags": [
+        "docs",
+        "architecture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:purchasing_advisor_logic.md",
+      "type": "document",
+      "name": "purchasing_advisor_logic.md",
+      "filePath": "purchasing_advisor_logic.md",
+      "summary": "Design notes documenting the EOQ, quantity discount, and stockout penalty purchasing advisor model.",
+      "tags": [
+        "docs",
+        "purchasing",
+        "eoq"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:docs/Game_Logic_Mechanics_Report.md",
+      "type": "document",
+      "name": "Game_Logic_Mechanics_Report.md",
+      "filePath": "docs/Game_Logic_Mechanics_Report.md",
+      "summary": "Comprehensive report of simulation mechanics and balancing equations.",
+      "tags": [
+        "docs",
+        "mechanics"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:docs/SALES_MODULE.md",
+      "type": "document",
+      "name": "SALES_MODULE.md",
+      "filePath": "docs/SALES_MODULE.md",
+      "summary": "Sales forecasting formulas, demand generation, and market strategy specification.",
+      "tags": [
+        "docs",
+        "sales"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:docs/PRODUCTION_MODULE.md",
+      "type": "document",
+      "name": "PRODUCTION_MODULE.md",
+      "filePath": "docs/PRODUCTION_MODULE.md",
+      "summary": "Production MPS/MRP formulas, capacity rules, and crisis scenarios.",
+      "tags": [
+        "docs",
+        "production"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:docs/PURCHASING_MODULE.md",
+      "type": "document",
+      "name": "PURCHASING_MODULE.md",
+      "filePath": "docs/PURCHASING_MODULE.md",
+      "summary": "Purchasing supplier matrix, EOQ model, holding costs, and warehouse upgrades.",
+      "tags": [
+        "docs",
+        "purchasing"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:docs/LOGISTICS_MODULE.md",
+      "type": "document",
+      "name": "LOGISTICS_MODULE.md",
+      "filePath": "docs/LOGISTICS_MODULE.md",
+      "summary": "Logistics VRP distance scaling, truck fleet parameters, and route cost formulas.",
+      "tags": [
+        "docs",
+        "logistics"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:docs/CHANGELOG_purchasing.md",
+      "type": "document",
+      "name": "CHANGELOG_purchasing.md",
+      "filePath": "docs/CHANGELOG_purchasing.md",
+      "summary": "Change log for purchasing module iterations.",
+      "tags": [
+        "docs",
+        "changelog"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:api/_adminAuth.js",
+      "type": "file",
+      "name": "_adminAuth.js",
+      "filePath": "api/_adminAuth.js",
+      "summary": "Shared Vercel serverless helper for 4-hour HMAC-SHA256 admin session token signing/verification, constant-time comparison, and pre-parsed/streamed JSON parsing.",
+      "tags": [
+        "serverless",
+        "auth",
+        "security",
+        "hmac"
+      ],
+      "complexity": "moderate",
+      "languageNotes": "Node.js crypto HMAC-SHA256 + timingSafeEqual",
+      "lineRange": [
+        1,
+        130
+      ]
+    },
+    {
+      "id": "endpoint:api/verify-admin-session.js",
+      "type": "endpoint",
+      "name": "verify-admin-session.js",
+      "filePath": "api/verify-admin-session.js",
+      "summary": "Serverless GET/POST endpoint verifying Bearer or body HMAC admin session tokens before AdminPanelScreen unlocks instructor controls.",
+      "tags": [
+        "serverless",
+        "auth",
+        "api",
+        "admin"
+      ],
+      "complexity": "simple",
+      "languageNotes": "Node.js serverless handler",
+      "lineRange": [
+        1,
+        45
+      ]
+    },
+    {
+      "id": "file:firestore.rules",
+      "type": "file",
+      "name": "firestore.rules",
+      "filePath": "firestore.rules",
+      "summary": "Production-grade Cloud Firestore security rules enforcing default-deny, roomCode/turnId formats, monotonic round progression, seat-hijack protection, pause/voting state transitions, and append-only turn logs.",
+      "tags": [
+        "firebase",
+        "security",
+        "rules",
+        "firestore"
+      ],
+      "complexity": "complex",
+      "languageNotes": "Firestore Security Rules v2",
+      "lineRange": [
+        1,
+        545
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:index.html",
+      "target": "file:js/config/gameConfig.js",
+      "type": "imports",
+      "weight": 0.7,
+      "description": "Loads core config first"
+    },
+    {
+      "source": "file:index.html",
+      "target": "file:js/config/firebaseConfig.js",
+      "type": "imports",
+      "weight": 0.7,
+      "description": "Loads Firebase runtime config loader"
+    },
+    {
+      "source": "file:index.html",
+      "target": "file:js/firebase/firebaseService.js",
+      "type": "imports",
+      "weight": 0.7,
+      "description": "Loads Firestore multiplayer adapter"
+    },
+    {
+      "source": "file:index.html",
+      "target": "file:js/shared/helpers.js",
+      "type": "imports",
+      "weight": 0.7,
+      "description": "Loads forecasting and planning helpers"
+    },
+    {
+      "source": "file:index.html",
+      "target": "file:js/purchasing/purchasingCalculator.js",
+      "type": "imports",
+      "weight": 0.7,
+      "description": "Loads pure PurchasingCalculator module"
+    },
+    {
+      "source": "file:index.html",
+      "target": "file:js/logistics/logisticsRouter.js",
+      "type": "imports",
+      "weight": 0.7,
+      "description": "Loads pure LogisticsRouter module"
+    },
+    {
+      "source": "file:index.html",
+      "target": "file:js/engine/simulationEngine.js",
+      "type": "imports",
+      "weight": 0.7,
+      "description": "Loads pure SimulationEngine module"
+    },
+    {
+      "source": "file:index.html",
+      "target": "file:js/shared/Icons.js",
+      "type": "imports",
+      "weight": 0.7,
+      "description": "Loads SVG icon library"
+    },
+    {
+      "source": "file:index.html",
+      "target": "file:app.js",
+      "type": "imports",
+      "weight": 0.7,
+      "description": "Mounts App orchestrator last"
+    },
+    {
+      "source": "file:js/engine/simulationEngine.js",
+      "target": "file:js/config/gameConfig.js",
+      "type": "depends_on",
+      "weight": 0.6,
+      "description": "Reads GameConfig economic rules and crises"
+    },
+    {
+      "source": "file:js/engine/simulationEngine.js",
+      "target": "file:js/shared/helpers.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Calls demand resolver, net worth, and round roll-forward"
+    },
+    {
+      "source": "file:js/engine/simulationEngine.js",
+      "target": "file:js/purchasing/purchasingCalculator.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Evaluates order pricing, discounts, and storage costs"
+    },
+    {
+      "source": "file:js/engine/simulationEngine.js",
+      "target": "file:js/logistics/logisticsRouter.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Applies active logistics cost discounts"
+    },
+    {
+      "source": "file:js/purchasing/purchasingCalculator.js",
+      "target": "file:js/config/gameConfig.js",
+      "type": "depends_on",
+      "weight": 0.6,
+      "description": "Reads supplier catalog and holding/upgrade configs"
+    },
+    {
+      "source": "file:js/purchasing/purchasingCalculator.js",
+      "target": "file:js/shared/helpers.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Reads active investment effects"
+    },
+    {
+      "source": "file:js/logistics/logisticsRouter.js",
+      "target": "file:js/config/gameConfig.js",
+      "type": "depends_on",
+      "weight": 0.6,
+      "description": "Reads truck specs, depot, and 40h limit"
+    },
+    {
+      "source": "file:js/logistics/logisticsRouter.js",
+      "target": "file:js/shared/helpers.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Reads strategy and Fleet Upgrade discounts"
+    },
+    {
+      "source": "file:js/shared/helpers.js",
+      "target": "file:js/config/gameConfig.js",
+      "type": "depends_on",
+      "weight": 0.6,
+      "description": "Reads sales constants and seeded PRNG"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/engine/simulationEngine.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Delegates all gameplay decisions and round resolution"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/firebase/firebaseService.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Subscribes to Firestore sessions and submits turns"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/shared/ModeSelectScreen.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders entry mode selector"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/shared/HomeScreen.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders Operations Command Board"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/shared/InfoSidebar.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders persistent telemetry sidebar"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/shared/RoundSummaryScreen.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders end-of-round closing screen"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/shared/InvestmentVoteScreen.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders 4-round investment vote screen"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/sales/SalesScreen.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders Sales workbench"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/production/ProductionScreen.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders Production MRP workbench"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/production/FinalSummary.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders 20-round final report"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/purchasing/PurchasingScreen.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders Purchasing desk"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/logistics/LogisticsScreen.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders Logistics dispatch workbench"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/screens/LobbyScreen.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders multiplayer lobby"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/screens/ClassLobbyScreen.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders class team browser"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/screens/WaitingRoomScreen.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders pre-game waiting room"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/screens/WaitingForPlayersScreen.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders round submission waiting view"
+    },
+    {
+      "source": "file:app.js",
+      "target": "file:js/screens/AdminPanelScreen.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Renders instructor leaderboard panel"
+    },
+    {
+      "source": "file:js/sales/SalesScreen.js",
+      "target": "file:js/shared/ModuleHeader.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Uses shared module header"
+    },
+    {
+      "source": "file:js/sales/SalesScreen.js",
+      "target": "file:js/shared/RoleInfoPanel.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Displays collapsible Sales brief"
+    },
+    {
+      "source": "file:js/sales/SalesScreen.js",
+      "target": "file:js/shared/helpers.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Computes Moving Average and Exponential Smoothing advice"
+    },
+    {
+      "source": "file:js/production/ProductionScreen.js",
+      "target": "file:js/shared/ModuleHeader.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Uses shared module header"
+    },
+    {
+      "source": "file:js/production/ProductionScreen.js",
+      "target": "file:js/shared/RoleInfoPanel.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Displays collapsible Production brief"
+    },
+    {
+      "source": "file:js/purchasing/PurchasingScreen.js",
+      "target": "file:js/purchasing/purchasingCalculator.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Evaluates order plan, partnership discounts, and EOQ advice"
+    },
+    {
+      "source": "file:js/purchasing/PurchasingScreen.js",
+      "target": "file:js/shared/ModuleHeader.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Uses shared module header"
+    },
+    {
+      "source": "file:js/purchasing/PurchasingScreen.js",
+      "target": "file:js/shared/RoleInfoPanel.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Displays collapsible Purchasing brief"
+    },
+    {
+      "source": "file:js/logistics/LogisticsScreen.js",
+      "target": "file:js/logistics/TurkeyMap.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Renders interactive Anatolian dispatch map"
+    },
+    {
+      "source": "file:js/logistics/LogisticsScreen.js",
+      "target": "file:js/logistics/logisticsRouter.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Runs Clarke-Wright routing and 40h validation"
+    },
+    {
+      "source": "file:js/logistics/TurkeyMap.js",
+      "target": "file:js/logistics/logisticsRouter.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Computes depot-inclusive route distances"
+    },
+    {
+      "source": "file:js/shared/ModuleHeader.js",
+      "target": "file:js/shared/Icons.js",
+      "type": "calls",
+      "weight": 0.6,
+      "description": "Renders SVG department icons"
+    },
+    {
+      "source": "file:js/shared/InfoSidebar.js",
+      "target": "file:js/shared/Icons.js",
+      "type": "calls",
+      "weight": 0.6,
+      "description": "Renders telemetry navigation icons"
+    },
+    {
+      "source": "file:js/shared/HomeScreen.js",
+      "target": "file:js/shared/Icons.js",
+      "type": "calls",
+      "weight": 0.6,
+      "description": "Renders BrandMark and station icons"
+    },
+    {
+      "source": "file:js/shared/ModeSelectScreen.js",
+      "target": "file:js/shared/Icons.js",
+      "type": "calls",
+      "weight": 0.6,
+      "description": "Renders BrandMark and mode icons"
+    },
+    {
+      "source": "file:js/shared/RoundSummaryScreen.js",
+      "target": "file:js/shared/Icons.js",
+      "type": "calls",
+      "weight": 0.6,
+      "description": "Renders alert and department icons"
+    },
+    {
+      "source": "file:js/shared/InvestmentVoteScreen.js",
+      "type": "calls",
+      "target": "file:js/shared/Icons.js",
+      "weight": 0.6,
+      "description": "Renders investment icons"
+    },
+    {
+      "source": "file:js/production/FinalSummary.js",
+      "target": "file:js/shared/Icons.js",
+      "type": "calls",
+      "weight": 0.6,
+      "description": "Renders report icons"
+    },
+    {
+      "source": "file:js/firebase/firebaseService.js",
+      "target": "file:js/config/firebaseConfig.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Loads runtime Firebase credentials and room codes"
+    },
+    {
+      "source": "file:js/firebase/firebaseService.js",
+      "target": "file:js/config/gameConfig.js",
+      "type": "calls",
+      "weight": 0.7,
+      "description": "Initializes seeded class game states"
+    },
+    {
+      "source": "file:js/config/firebaseConfig.js",
+      "target": "endpoint:api/runtime-config.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Fetches runtime Firebase config over HTTP"
+    },
+    {
+      "source": "file:js/screens/LobbyScreen.js",
+      "target": "endpoint:api/verify-instructor-pin.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Verifies instructor PIN server-side"
+    },
+    {
+      "source": "file:js/screens/LobbyScreen.js",
+      "target": "file:js/firebase/firebaseService.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Creates and joins multiplayer rooms"
+    },
+    {
+      "source": "file:js/screens/ClassLobbyScreen.js",
+      "target": "file:js/firebase/firebaseService.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Subscribes to class teams and joins seats"
+    },
+    {
+      "source": "file:js/screens/WaitingRoomScreen.js",
+      "target": "file:js/firebase/firebaseService.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Subscribes to room roster and starts game"
+    },
+    {
+      "source": "file:js/screens/WaitingForPlayersScreen.js",
+      "target": "file:js/firebase/firebaseService.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Tracks turn submissions in real time"
+    },
+    {
+      "source": "file:js/screens/AdminPanelScreen.js",
+      "target": "file:js/firebase/firebaseService.js",
+      "type": "calls",
+      "weight": 0.8,
+      "description": "Monitors leaderboard and manages class lifecycle"
+    },
+    {
+      "source": "file:js/config/gameConfig.js",
+      "target": "file:tests/workflow-planning.test.js",
+      "type": "tested_by",
+      "weight": 0.5,
+      "description": "Initial state and seed invariants verified"
+    },
+    {
+      "source": "file:js/shared/helpers.js",
+      "target": "file:tests/workflow-planning.test.js",
+      "type": "tested_by",
+      "weight": 0.5,
+      "description": "Forecasting and round roll-forward verified"
+    },
+    {
+      "source": "file:js/engine/simulationEngine.js",
+      "target": "file:tests/workflow-planning.test.js",
+      "type": "tested_by",
+      "weight": 0.5,
+      "description": "Round resolution, lost-sales P/L, and investment votes verified"
+    },
+    {
+      "source": "file:js/purchasing/purchasingCalculator.js",
+      "target": "file:tests/workflow-planning.test.js",
+      "type": "tested_by",
+      "weight": 0.5,
+      "description": "Supplier Partnership cost and lead-time reductions verified"
+    },
+    {
+      "source": "file:js/logistics/logisticsRouter.js",
+      "target": "file:tests/workflow-planning.test.js",
+      "type": "tested_by",
+      "weight": 0.5,
+      "description": "40h time limit and Clarke-Wright routing verified"
+    },
+    {
+      "source": "file:js/firebase/firebaseService.js",
+      "target": "file:tests/workflow-planning.test.js",
+      "type": "tested_by",
+      "weight": 0.5,
+      "description": "State merge and role-order transaction guards verified"
+    },
+    {
+      "source": "endpoint:api/verify-instructor-pin.js",
+      "target": "file:tests/workflow-planning.test.js",
+      "type": "tested_by",
+      "weight": 0.5,
+      "description": "Pre-parsed and streamed JSON PIN verification tested"
+    },
+    {
+      "source": "config:vercel.json",
+      "target": "endpoint:api/runtime-config.js",
+      "type": "configures",
+      "weight": 0.6,
+      "description": "Applies no-store and security headers to API endpoints"
+    },
+    {
+      "source": "config:.env.example",
+      "target": "endpoint:api/runtime-config.js",
+      "type": "configures",
+      "weight": 0.6,
+      "description": "Documents Firebase environment variables"
+    },
+    {
+      "source": "config:.gitignore",
+      "target": "config:.env.example",
+      "type": "related",
+      "weight": 0.5,
+      "description": "Ignores .env files while tracking .env.example"
+    },
+    {
+      "source": "config:.vscode/settings.json",
+      "target": "file:index.html",
+      "type": "configures",
+      "weight": 0.5,
+      "description": "Editor settings for workspace"
+    },
+    {
+      "source": "document:README.md",
+      "target": "file:index.html",
+      "type": "documents",
+      "weight": 0.5,
+      "description": "Documents gameplay, formulas, and running the app"
+    },
+    {
+      "source": "document:ARCHITECTURE.md",
+      "target": "file:js/engine/simulationEngine.js",
+      "type": "documents",
+      "weight": 0.5,
+      "description": "Documents deep module architecture and seams"
+    },
+    {
+      "source": "document:purchasing_advisor_logic.md",
+      "target": "file:js/purchasing/purchasingCalculator.js",
+      "type": "documents",
+      "weight": 0.5,
+      "description": "Documents EOQ and stockout penalty logic"
+    },
+    {
+      "source": "document:docs/Game_Logic_Mechanics_Report.md",
+      "target": "file:js/config/gameConfig.js",
+      "type": "documents",
+      "weight": 0.5,
+      "description": "Documents simulation balancing parameters"
+    },
+    {
+      "source": "document:docs/SALES_MODULE.md",
+      "target": "file:js/sales/SalesScreen.js",
+      "type": "documents",
+      "weight": 0.5,
+      "description": "Documents Sales forecasting module"
+    },
+    {
+      "source": "document:docs/PRODUCTION_MODULE.md",
+      "target": "file:js/production/ProductionScreen.js",
+      "type": "documents",
+      "weight": 0.5,
+      "description": "Documents Production MPS/MRP module"
+    },
+    {
+      "source": "document:docs/PURCHASING_MODULE.md",
+      "target": "file:js/purchasing/PurchasingScreen.js",
+      "type": "documents",
+      "weight": 0.5,
+      "description": "Documents Purchasing procurement module"
+    },
+    {
+      "source": "document:docs/LOGISTICS_MODULE.md",
+      "target": "file:js/logistics/LogisticsScreen.js",
+      "type": "documents",
+      "weight": 0.5,
+      "description": "Documents Logistics VRP module"
+    },
+    {
+      "source": "document:docs/CHANGELOG_purchasing.md",
+      "target": "file:js/purchasing/PurchasingScreen.js",
+      "type": "documents",
+      "weight": 0.5,
+      "description": "Records purchasing changes"
+    },
+    {
+      "source": "endpoint:api/verify-instructor-pin.js",
+      "target": "file:api/_adminAuth.js",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.9
+    },
+    {
+      "source": "endpoint:api/verify-admin-session.js",
+      "target": "file:api/_adminAuth.js",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.9
+    },
+    {
+      "source": "file:js/screens/AdminPanelScreen.js",
+      "target": "endpoint:api/verify-admin-session.js",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.85
+    },
+    {
+      "source": "file:js/firebase/firebaseService.js",
+      "target": "file:firestore.rules",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.85
+    }
+  ],
+  "layers": [
+    {
+      "id": "layer:domain-engine",
+      "name": "Domain Engine & Pure Logic",
+      "description": "Pure, React-free simulation rules, economic configuration, forecasting math, EOQ purchasing calculator, and Clarke-Wright VRP router.",
+      "nodeIds": [
+        "file:js/config/gameConfig.js",
+        "file:js/shared/helpers.js",
+        "file:js/engine/simulationEngine.js",
+        "file:js/purchasing/purchasingCalculator.js",
+        "file:js/logistics/logisticsRouter.js"
+      ]
+    },
+    {
+      "id": "layer:app-shell-ui",
+      "name": "App Shell & Shared UI Chrome",
+      "description": "Entry HTML, thin React router shell, SVG icon library, Operations Command Board, telemetry sidebar, and cross-round summaries.",
+      "nodeIds": [
+        "file:index.html",
+        "file:app.js",
+        "file:js/shared/Icons.js",
+        "file:js/shared/ModuleHeader.js",
+        "file:js/shared/RoleInfoPanel.js",
+        "file:js/shared/InfoSidebar.js",
+        "file:js/shared/ModeSelectScreen.js",
+        "file:js/shared/HomeScreen.js",
+        "file:js/shared/RoundSummaryScreen.js",
+        "file:js/shared/InvestmentVoteScreen.js"
+      ]
+    },
+    {
+      "id": "layer:department-modules",
+      "name": "Supply Chain Department Workbenches",
+      "description": "Interactive React screens for Sales, Production, Purchasing, Logistics (with interactive TurkeyMap), and Final Summary.",
+      "nodeIds": [
+        "file:js/sales/SalesScreen.js",
+        "file:js/production/ProductionScreen.js",
+        "file:js/production/FinalSummary.js",
+        "file:js/purchasing/PurchasingScreen.js",
+        "file:js/logistics/TurkeyMap.js",
+        "file:js/logistics/LogisticsScreen.js"
+      ]
+    },
+    {
+      "id": "layer:multiplayer-backend",
+      "name": "Multiplayer Sync & Serverless API",
+      "description": "Firebase Firestore transactional adapter, Vercel serverless config/auth endpoints, and multiplayer/classroom lobby & admin screens.",
+      "nodeIds": [
+        "file:js/config/firebaseConfig.js",
+        "file:js/firebase/firebaseService.js",
+        "endpoint:api/runtime-config.js",
+        "endpoint:api/verify-instructor-pin.js",
+        "file:js/screens/LobbyScreen.js",
+        "file:js/screens/ClassLobbyScreen.js",
+        "file:js/screens/WaitingRoomScreen.js",
+        "file:js/screens/WaitingForPlayersScreen.js",
+        "file:js/screens/AdminPanelScreen.js",
+        "file:api/_adminAuth.js",
+        "endpoint:api/verify-admin-session.js",
+        "file:firestore.rules"
+      ]
+    },
+    {
+      "id": "layer:verification-docs",
+      "name": "Tests, Deployment Config & Documentation",
+      "description": "Automated Node.js test harness, Vercel/environment configuration, and module specifications.",
+      "nodeIds": [
+        "file:tests/workflow-planning.test.js",
+        "config:vercel.json",
+        "config:.env.example",
+        "config:.gitignore",
+        "config:.vscode/settings.json",
+        "document:README.md",
+        "document:ARCHITECTURE.md",
+        "document:purchasing_advisor_logic.md",
+        "document:docs/Game_Logic_Mechanics_Report.md",
+        "document:docs/SALES_MODULE.md",
+        "document:docs/PRODUCTION_MODULE.md",
+        "document:docs/PURCHASING_MODULE.md",
+        "document:docs/LOGISTICS_MODULE.md",
+        "document:docs/CHANGELOG_purchasing.md"
+      ]
+    }
+  ],
+  "tour": [
+    {
+      "order": 1,
+      "title": "Project Overview & Game Rules",
+      "description": "Start with README.md and ARCHITECTURE.md to understand the 20-round one-round planning lag, core Industrial Engineering concepts, and deep module seams.",
+      "nodeIds": [
+        "document:README.md",
+        "document:ARCHITECTURE.md"
+      ]
+    },
+    {
+      "order": 2,
+      "title": "Zero-Build Bootstrap & Design Tokens",
+      "description": "Inspect index.html to see how React 18, Tailwind, Google Fonts, warm kraft design tokens, and all script modules load in strict dependency order.",
+      "nodeIds": [
+        "file:index.html",
+        "file:js/shared/Icons.js"
+      ]
+    },
+    {
+      "order": 3,
+      "title": "Economic Configuration & Seeded State",
+      "description": "Explore GameConfig and helpers.js where supplier matrices, city coordinates, crisis tables, forecasting formulas, and deterministic classroom PRNG seeds live.",
+      "nodeIds": [
+        "file:js/config/gameConfig.js",
+        "file:js/shared/helpers.js"
+      ]
+    },
+    {
+      "order": 4,
+      "title": "Pure Domain Engine & Calculators",
+      "description": "Walk through SimulationEngine, PurchasingCalculator, and LogisticsRouter — the React-free domain core owning round resolution, EOQ advice, and Clarke-Wright VRP routing.",
+      "nodeIds": [
+        "file:js/engine/simulationEngine.js",
+        "file:js/purchasing/purchasingCalculator.js",
+        "file:js/logistics/logisticsRouter.js"
+      ]
+    },
+    {
+      "order": 5,
+      "title": "Operations Shell & Department Workbenches",
+      "description": "See how app.js routes cleanly across the Operations Command Board, persistent InfoSidebar, and the four department screens including the Anatolian SVG map.",
+      "nodeIds": [
+        "file:app.js",
+        "file:js/shared/HomeScreen.js",
+        "file:js/logistics/TurkeyMap.js",
+        "file:js/logistics/LogisticsScreen.js"
+      ]
+    },
+    {
+      "order": 6,
+      "title": "Multiplayer Sync & Vercel API",
+      "description": "Review FirebaseService transactional turn locking alongside the Vercel serverless runtime-config and constant-time instructor PIN endpoints.",
+      "nodeIds": [
+        "file:js/firebase/firebaseService.js",
+        "endpoint:api/runtime-config.js",
+        "endpoint:api/verify-instructor-pin.js"
+      ]
+    },
+    {
+      "order": 7,
+      "title": "Automated Verification Suite",
+      "description": "Inspect workflow-planning.test.js to see how all 17 behavioral tests exercise the domain modules and serverless API directly in Node.js.",
+      "nodeIds": [
+        "file:tests/workflow-planning.test.js"
+      ]
+    }
+  ]
+}

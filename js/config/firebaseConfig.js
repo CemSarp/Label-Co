@@ -37,6 +37,10 @@ var FirebaseConfigLoader = (function () {
             .then(function (payload) {
                 FIREBASE_CONFIG = validateConfig(payload.firebase);
                 return FIREBASE_CONFIG;
+            })
+            .catch(function (err) {
+                configPromise = null;
+                throw err;
             });
 
         return configPromise;
@@ -47,7 +51,7 @@ var FirebaseConfigLoader = (function () {
     };
 })();
 
-// Room code generation
+// Room code generation (unambiguous uppercase alphanumeric characters)
 function generateRoomCode() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = '';
@@ -61,8 +65,8 @@ function generateRoomCode() {
 const MULTIPLAYER_ROLES = ['sales', 'production', 'purchasing', 'logistics'];
 
 const ROLE_LABELS = {
-    sales: { name: 'Sales', icon: '📊', color: 'green' },
-    production: { name: 'Production', icon: '🏭', color: 'purple' },
-    purchasing: { name: 'Purchasing', icon: '🛒', color: 'orange' },
-    logistics: { name: 'Logistics', icon: '🚚', color: 'blue' }
+    sales: { name: 'Sales', iconKey: 'trendingUp', accent: '#1F7A6B', shortCode: 'SA' },
+    production: { name: 'Production', iconKey: 'factory', accent: '#B86B11', shortCode: 'PR' },
+    purchasing: { name: 'Purchasing', iconKey: 'shoppingCart', accent: '#265C9B', shortCode: 'PU' },
+    logistics: { name: 'Logistics', iconKey: 'truck', accent: '#C84B24', shortCode: 'LO' }
 };

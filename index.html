@@ -4,29 +4,114 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Label & Co. - Supply Chain Simulation</title>
+    <title>Label &amp; Co. — Supply Chain Simulation</title>
     <meta name="description"
-        content="Supply Chain Simulation Game with Sales, Production, Purchasing, and Logistics modules.">
+        content="Interactive 20-round supply chain strategy game covering Sales Forecasting, Production MRP, Purchasing EOQ, and Anatolian VRP Logistics.">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+
     <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        display: ['"Space Grotesk"', 'system-ui', 'sans-serif'],
+                        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace']
+                    }
+                }
+            }
+        };
+    </script>
 
     <!-- Firebase SDK (compat version for CDN use) -->
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
 
     <style>
-        .gradient-bg {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        :root {
+            --canvas: #F4F1EA;
+            --surface: #FDFBF7;
+            --well: #EBE5D9;
+            --ink: #1C1B18;
+            --ink-secondary: #57524A;
+            --ink-muted: #7A746A;
+            --accent: #C84B24;
+            --accent-hover: #A93D1B;
+            --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
         }
 
-        .card-shadow {
-            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
+        html, body {
+            background-color: var(--canvas);
+            color: var(--ink);
+            font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        h1, h2, h3, .font-display {
+            font-family: "Space Grotesk", system-ui, -apple-system, sans-serif;
+        }
+
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+
+        .surface-card {
+            background-color: var(--surface);
+            border: 1px solid rgba(28, 27, 24, 0.10);
+            box-shadow: 0 1px 2px rgba(28, 27, 24, 0.04);
+        }
+
+        .board-grid-bg {
+            background-color: var(--canvas);
+            background-image: radial-gradient(rgba(28, 27, 24, 0.08) 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+
+        .stamp-badge {
+            font-family: "JetBrains Mono", ui-monospace, monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        input[type="range"] {
+            accent-color: #C84B24;
+        }
+
+        button:focus-visible, input:focus-visible, select:focus-visible {
+            outline: 2px solid #C84B24;
+            outline-offset: 2px;
+        }
+
+        @keyframes screenEnter {
+            from {
+                opacity: 0;
+                transform: translateY(8px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .animate-enter {
+            animation: screenEnter 280ms var(--ease-out) both;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .animate-enter {
+                animation: none;
+            }
         }
 
         @media print {
             .no-print { display: none !important; }
+            body { background: #ffffff; }
         }
     </style>
 </head>
@@ -35,49 +120,54 @@
     <div id="root"></div>
 
     <!-- Load scripts in dependency order -->
-    <!-- 1. Config & Constants (no dependencies) -->
-    <script type="text/babel" src="js/config/gameConfig.js?v=demand-fairness"></script>
+    <!-- 1. Config & Constants -->
+    <script type="text/babel" src="js/config/gameConfig.js?v=2.0"></script>
 
-    <!-- 2. Firebase config and service (plain JS, no babel needed) -->
-    <script src="js/config/firebaseConfig.js"></script>
-    <script src="js/firebase/firebaseService.js?v=demand-fairness"></script>
+    <!-- 2. Firebase config and service -->
+    <script src="js/config/firebaseConfig.js?v=2.0"></script>
+    <script src="js/firebase/firebaseService.js?v=2.0"></script>
 
-    <!-- 3. Shared Helpers (depends on config) -->
-    <script type="text/babel" src="js/shared/helpers.js?v=demand-fairness"></script>
+    <!-- 3. Shared Helpers & Pure Domain Modules -->
+    <script type="text/babel" src="js/shared/helpers.js?v=2.0"></script>
+    <script type="text/babel" src="js/purchasing/purchasingCalculator.js?v=2.0"></script>
+    <script type="text/babel" src="js/logistics/logisticsRouter.js?v=2.0"></script>
+    <script type="text/babel" src="js/engine/simulationEngine.js?v=2.0"></script>
 
-    <!-- 4. Shared Components (depends on config) -->
-    <script type="text/babel" src="js/shared/ModuleHeader.js?v=round-flow"></script>
-    <script type="text/babel" src="js/shared/RoleInfoPanel.js?v=workflow-ui"></script>
-    <script type="text/babel" src="js/shared/HomeScreen.js?v=round-flow"></script>
-    <script type="text/babel" src="js/shared/InvestmentVoteScreen.js?v=round-flow"></script>
-    <script type="text/babel" src="js/shared/InfoSidebar.js?v=round-flow"></script>
-    <script type="text/babel" src="js/shared/ModeSelectScreen.js?v=round-flow"></script>
+    <!-- 4. Shared Icon Library & Chrome Components -->
+    <script type="text/babel" src="js/shared/Icons.js?v=2.0"></script>
+    <script type="text/babel" src="js/shared/ModuleHeader.js?v=2.0"></script>
+    <script type="text/babel" src="js/shared/RoleInfoPanel.js?v=2.0"></script>
+    <script type="text/babel" src="js/shared/HomeScreen.js?v=2.0"></script>
+    <script type="text/babel" src="js/shared/InvestmentVoteScreen.js?v=2.0"></script>
+    <script type="text/babel" src="js/shared/InfoSidebar.js?v=2.0"></script>
+    <script type="text/babel" src="js/shared/ModeSelectScreen.js?v=2.0"></script>
 
-    <!-- 5. New multiplayer screens (JSX, needs babel) -->
-    <script type="text/babel" src="js/screens/LobbyScreen.js"></script>
-    <script type="text/babel" src="js/screens/WaitingRoomScreen.js"></script>
-    <script type="text/babel" src="js/screens/WaitingForPlayersScreen.js?v=round-flow"></script>
-    <script type="text/babel" src="js/screens/ClassLobbyScreen.js"></script>
-    <script type="text/babel" src="js/screens/AdminPanelScreen.js?v=round-flow"></script>
-    <!-- 6. Logistics Module (TurkeyMap first, then LogisticsScreen) -->
-    <script type="text/babel" src="js/logistics/TurkeyMap.js"></script>
-    <script type="text/babel" src="js/logistics/LogisticsScreen.js?v=demand-fairness"></script>
+    <!-- 5. Multiplayer & Classroom Screens -->
+    <script type="text/babel" src="js/screens/LobbyScreen.js?v=2.0"></script>
+    <script type="text/babel" src="js/screens/WaitingRoomScreen.js?v=2.0"></script>
+    <script type="text/babel" src="js/screens/WaitingForPlayersScreen.js?v=2.0"></script>
+    <script type="text/babel" src="js/screens/ClassLobbyScreen.js?v=2.0"></script>
+    <script type="text/babel" src="js/screens/AdminPanelScreen.js?v=2.0"></script>
+
+    <!-- 6. Logistics Module -->
+    <script type="text/babel" src="js/logistics/TurkeyMap.js?v=2.0"></script>
+    <script type="text/babel" src="js/logistics/LogisticsScreen.js?v=2.0"></script>
 
     <!-- 7. Sales Module -->
-    <script type="text/babel" src="js/sales/SalesScreen.js?v=demand-fairness"></script>
+    <script type="text/babel" src="js/sales/SalesScreen.js?v=2.0"></script>
 
     <!-- 8. Production Module -->
-    <script type="text/babel" src="js/production/ProductionScreen.js?v=round-flow"></script>
-    <script type="text/babel" src="js/production/FinalSummary.js?v=round-flow"></script>
+    <script type="text/babel" src="js/production/ProductionScreen.js?v=2.0"></script>
+    <script type="text/babel" src="js/production/FinalSummary.js?v=2.0"></script>
 
     <!-- 9. Purchasing Module -->
-    <script type="text/babel" src="js/purchasing/PurchasingScreen.js?v=round-flow"></script>
+    <script type="text/babel" src="js/purchasing/PurchasingScreen.js?v=2.0"></script>
 
-    <!-- 10. Shared Results Screen (unified round summary) -->
-    <script type="text/babel" src="js/shared/RoundSummaryScreen.js?v=round-flow"></script>
+    <!-- 10. Unified Round Summary Screen -->
+    <script type="text/babel" src="js/shared/RoundSummaryScreen.js?v=2.0"></script>
 
-    <!-- 11. Main App Orchestrator (loaded last - uses all components) -->
-    <script type="text/babel" src="app.js?v=demand-fairness"></script>
+    <!-- 11. Main App Orchestrator -->
+    <script type="text/babel" src="app.js?v=2.0"></script>
 </body>
 
 </html>

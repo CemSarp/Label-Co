@@ -1,4 +1,4 @@
-// Waiting Room Screen — shows players joining, instructor can start
+// Waiting Room Screen — 4-seat roster before launching an independent or class game
 function WaitingRoomScreen({ roomCode, playerName, role, isInstructor, isIndependent, onGameStart, onBack }) {
     const [session, setSession] = useState(null);
     const [copied, setCopied] = useState(false);
@@ -26,45 +26,48 @@ function WaitingRoomScreen({ roomCode, playerName, role, isInstructor, isIndepen
         FirebaseService.startGame(roomCode);
     };
 
-    const players = session ? session.players : { sales: null, production: null, purchasing: null, logistics: null };
+    const players = (session && session.players) || { sales: null, production: null, purchasing: null, logistics: null };
     const allRolesFilled = MULTIPLAYER_ROLES.every(function (r) { return players[r] !== null; });
 
     return (
-        <div className="min-h-screen gradient-bg flex items-center justify-center p-6">
-            <div className="bg-gray-800 rounded-3xl shadow-2xl p-10 max-w-xl w-full border border-gray-700">
-                {onBack && (
-                    <div className="flex justify-end mb-6">
+        <div className="min-h-screen board-grid-bg flex items-center justify-center p-6">
+            <div className="surface-card rounded-2xl p-8 max-w-lg w-full space-y-6 animate-enter">
+                <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                        <BrandMark size={26} />
+                        <span className="font-display font-medium text-sm text-[#1C1B18]">Waiting room</span>
+                    </div>
+                    {onBack && (
                         <button
+                            type="button"
                             onClick={onBack}
-                            className="bg-gray-700 text-gray-200 font-medium px-5 py-2 rounded-full hover:bg-red-600 hover:text-white transition-colors"
+                            className="px-3.5 py-1.5 rounded-lg bg-[#EBE5D9] text-[#57524A] text-xs font-medium hover:text-[#C23B32]"
                         >
-                            Exit
+                            Leave
                         </button>
-                    </div>
-                )}
-                <div className="text-center mb-6">
-                    <h2 className="text-2xl font-bold text-white mb-1">Waiting Room</h2>
-                    <p className="text-gray-400 text-sm">
-                        {isInstructor ? 'Share the room code with your students' : 'Waiting for other players to join'}
-                    </p>
+                    )}
                 </div>
 
-                {/* Room code display */}
-                <div className="text-center mb-8">
-                    <p className="text-gray-400 text-xs uppercase tracking-wider mb-2">Room Code</p>
-                    <div className="inline-flex items-center gap-3 bg-gray-700 rounded-xl px-6 py-4">
-                        <span className="text-4xl font-mono font-bold text-purple-400 tracking-widest">{roomCode}</span>
-                        <button
-                            onClick={handleCopy}
-                            className="bg-gray-600 text-white px-3 py-1 rounded-lg text-sm hover:bg-gray-500 transition-colors"
-                        >
-                            {copied ? 'Copied!' : 'Copy'}
-                        </button>
+                {/* Room Code */}
+                <div className="p-5 rounded-xl bg-[#1C1B18] text-[#F4F1EA] flex items-center justify-between gap-4">
+                    <div>
+                        <p className="text-xs text-[#A69F93]">Room code</p>
+                        <p className="font-mono text-3xl font-medium tracking-[0.18em] text-white mt-0.5">
+                            {roomCode}
+                        </p>
                     </div>
+                    <button
+                        type="button"
+                        onClick={handleCopy}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-medium text-white transition-colors"
+                    >
+                        <Icon name={copied ? 'check' : 'copy'} size={14} />
+                        <span>{copied ? 'Copied' : 'Copy'}</span>
+                    </button>
                 </div>
 
-                {/* 2x2 role grid */}
-                <div className="grid grid-cols-2 gap-4 mb-8">
+                {/* 4-Seat Grid */}
+                <div className="grid grid-cols-2 gap-3">
                     {MULTIPLAYER_ROLES.map(function (r) {
                         var info = ROLE_LABELS[r];
                         var player = players[r];
@@ -73,51 +76,52 @@ function WaitingRoomScreen({ roomCode, playerName, role, isInstructor, isIndepen
                         return (
                             <div
                                 key={r}
-                                className={`p-4 rounded-xl border-2 text-center transition-all ${
+                                className={`p-4 rounded-xl border ${
                                     joined
-                                        ? 'border-green-500 bg-green-900/20'
-                                        : 'border-gray-600 bg-gray-700'
+                                        ? 'border-[#1E7E4E]/35 bg-[#E8F5EE]/70'
+                                        : 'border-[#1C1B18]/10 bg-[#F4F1EA]'
                                 }`}
                             >
-                                <span className="text-3xl block mb-2">{info.icon}</span>
-                                <p className="font-bold text-white text-sm">{info.name}</p>
-                                {joined ? (
-                                    <p className="text-green-400 text-xs mt-1">{player.name}</p>
-                                ) : (
-                                    <div className="flex items-center justify-center gap-1 mt-1">
-                                        <span className="inline-block w-2 h-2 bg-gray-500 rounded-full animate-pulse"></span>
-                                        <span className="text-gray-400 text-xs">Waiting...</span>
-                                    </div>
-                                )}
+                                <div className="flex items-center gap-2.5 mb-2">
+                                    <span
+                                        className="w-7 h-7 rounded-lg flex items-center justify-center text-white shrink-0"
+                                        style={{ backgroundColor: joined ? info.accent : '#A69F93' }}
+                                    >
+                                        <Icon name={info.iconKey} size={14} />
+                                    </span>
+                                    <span className="font-display text-sm font-medium text-[#1C1B18]">{info.name}</span>
+                                </div>
+                                <p className={`text-xs ${joined ? 'text-[#1E7E4E] font-medium' : 'text-[#7A746A]'}`}>
+                                    {joined ? player.name : 'Open seat'}
+                                </p>
                             </div>
                         );
                     })}
                 </div>
 
-                {/* Start / waiting message */}
+                {/* Launch Controls */}
                 {(isInstructor || isIndependent) ? (
                     <button
+                        type="button"
                         onClick={handleStart}
                         disabled={!allRolesFilled}
-                        className={`w-full font-bold text-xl px-8 py-4 rounded-full transition-all ${
+                        className={`w-full py-3.5 rounded-xl font-medium text-sm transition-colors ${
                             allRolesFilled
-                                ? 'bg-green-600 text-white hover:bg-green-700 hover:shadow-xl'
-                                : 'bg-gray-600 text-gray-400 cursor-not-allowed'
+                                ? 'bg-[#C84B24] hover:bg-[#A93D1B] text-white'
+                                : 'bg-[#DFD7C8] text-[#7A746A] cursor-not-allowed'
                         }`}
                     >
-                        {allRolesFilled ? 'Start Game' : 'Waiting for all 4 roles to fill...'}
+                        {allRolesFilled ? 'Start simulation' : 'Waiting for all 4 roles to be filled'}
                     </button>
                 ) : (
-                    <div className="text-center p-4 bg-gray-700 rounded-xl">
-                        <p className="text-gray-300 font-medium">Waiting for instructor to start the game...</p>
+                    <div className="p-3.5 rounded-xl bg-[#F4F1EA] text-center text-xs text-[#57524A]">
+                        Waiting for your instructor to start the class simulation
                     </div>
                 )}
 
-                <p className="text-center text-gray-500 text-xs mt-4">
-                    You are: <span className="text-white font-medium">{playerName}</span>
-                    {!isInstructor && (
-                        <span> ({ROLE_LABELS[role] ? ROLE_LABELS[role].name : role})</span>
-                    )}
+                <p className="text-center text-xs text-[#7A746A]">
+                    Signed in as <span className="font-medium text-[#1C1B18]">{playerName}</span>
+                    {!isInstructor && ROLE_LABELS[role] ? ` · ${ROLE_LABELS[role].name}` : ''}
                 </p>
             </div>
         </div>

@@ -1,274 +1,318 @@
-// Round Summary Screen — unified end-of-round results dashboard
-function RoundSummaryScreen({ roundResults, gameState, onContinue }) {
+// Round Summary Screen — End-of-Round Ledger & Department Breakdown
+function RoundSummaryScreen({ roundResults, gameState, sessionData, onContinue }) {
     const r = roundResults;
-    const isLastTurn = gameState.currentTurn >= GAME_CONFIG.totalTurns;
+    const totalTurns = getGameTotalTurns(gameState);
+    const isLastTurn = gameState.currentTurn >= totalTurns;
+    const isVotingNext = Boolean(sessionData && sessionData.status === 'voting');
+    const pl = r.financials.roundProfitLoss;
+    const lostSalesPenalty = r.financials.lostSalesPenalty || 0;
+    const fixedOverhead = r.financials.fixedOverhead || 0;
+    const forecastVarianceFee = r.financials.forecastVarianceFee || 0;
 
-    // --- Section: KPI stat helper ---
-    const Stat = ({ label, value, color = 'text-gray-800', sub }) => (
-        <div className="p-3 bg-gray-50 rounded-lg text-center">
-            <p className="text-xs text-gray-500 mb-1">{label}</p>
-            <p className={`text-lg font-bold ${color}`}>{value}</p>
-            {sub && <p className="text-[10px] text-gray-400 mt-0.5">{sub}</p>}
-        </div>
-    );
+    const MetricCell = ({ label, value, tone = 'neutral', sub }) => {
+        const valueTone =
+            tone === 'positive' ? 'text-[#1E7E4E]' :
+            tone === 'negative' ? 'text-[#C23B32]' :
+            tone === 'warning' ? 'text-[#B4690E]' :
+            'text-[#1C1B18]';
+
+        return (
+            <div className="p-3.5 rounded-xl bg-[#F4F1EA]">
+                <p className="text-xs text-[#7A746A]">{label}</p>
+                <p className={`font-mono text-lg font-medium tabular-nums mt-0.5 ${valueTone}`}>
+                    {value}
+                </p>
+                {sub && <p className="text-[11px] text-[#7A746A] mt-0.5">{sub}</p>}
+            </div>
+        );
+    };
+
+    const formatMethodLabel = (method) => {
+        if (method === 'moving_average') return 'Moving average';
+        if (method === 'exponential_smoothing') return 'Exponential smoothing';
+        if (method === 'sample_forecast') return 'Opening baseline';
+        return method || 'Manual';
+    };
 
     return (
-        <div className="min-h-screen bg-gray-50 p-6">
-            <div className="max-w-6xl mx-auto">
-
-                {/* ─── Header ─── */}
-                <div className="bg-white rounded-2xl card-shadow p-6 mb-6 text-center">
-                    <h1 className="text-3xl font-bold text-gray-800">
-                        Round {r.turn} — Round Summary
-                    </h1>
-                    <p className="text-gray-500 mt-1">All decisions resolved • Financial closing complete</p>
-                </div>
-
-                {/* ─── Overview KPIs ─── */}
-                <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
-                    <Stat label="Active Forecast" value={r.sales.forecast.toLocaleString()} color="text-blue-600" />
-                    <Stat label="Actual Demand" value={r.sales.actualDemand.toLocaleString()} color="text-indigo-600" />
-                    <Stat label="Realized Sales" value={r.sales.unitsSold.toLocaleString()} color="text-green-600" />
-                    <Stat
-                        label="Round P/L"
-                        value={`₺${r.financials.roundProfitLoss >= 0 ? '+' : ''}${r.financials.roundProfitLoss.toLocaleString()}`}
-                        color={r.financials.roundProfitLoss >= 0 ? 'text-green-600' : 'text-red-600'}
-                    />
-                    <Stat
-                        label="Net Worth"
-                        value={`₺${r.financials.netWorth.toLocaleString()}`}
-                        color={r.financials.netWorth >= 100000 ? 'text-green-600' : 'text-red-600'}
-                        sub={`${r.financials.netWorthDelta >= 0 ? '+' : ''}₺${r.financials.netWorthDelta.toLocaleString()}`}
-                    />
-                </div>
-
-                {/* ─── Alerts ─── */}
-                {r.alerts && r.alerts.length > 0 && (
-                    <div className="space-y-2 mb-6">
-                        {r.alerts.map((alert, i) => (
-                            <div key={i} className={`p-3 rounded-lg border-l-4 flex items-start gap-2 text-sm ${alert.type === 'crisis' ? 'bg-red-50 border-red-500 text-red-800' :
-                                alert.type === 'warning' ? 'bg-yellow-50 border-yellow-400 text-yellow-800' :
-                                    'bg-blue-50 border-blue-400 text-blue-800'
-                                }`}>
-                                <span className="text-lg">{alert.icon}</span>
-                                <div>
-                                    <p className="font-bold text-sm">{alert.title}</p>
-                                    <p className="text-xs">{alert.message}</p>
-                                </div>
-                            </div>
-                        ))}
+        <div className="min-h-screen board-grid-bg px-4 sm:px-6 lg:px-8 py-6">
+            <div className="max-w-6xl mx-auto space-y-6 animate-enter">
+                {/* Header & Headline Financial Result */}
+                <header className="bg-[#1C1B18] text-[#F4F1EA] rounded-2xl p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+                    <div>
+                        <span className="stamp-badge text-xs px-2.5 py-1 rounded-md bg-white/10 text-[#D8D1C4]">
+                            {formatRoundLabel(r.turn)} closed
+                        </span>
+                        <h1 className="font-display text-2xl sm:text-3xl font-medium text-white tracking-tight mt-2.5">
+                            Round {r.turn} summary
+                        </h1>
+                        <p className="text-sm text-[#A69F93] mt-1">
+                            Market demand realized, deliveries settled, and ledger reconciled.
+                        </p>
                     </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                        <div className="px-4 py-3 rounded-xl bg-white/[0.06] border border-white/10">
+                            <p className="text-xs text-[#A69F93]">Round P/L</p>
+                            <p className={`font-mono text-xl font-medium tabular-nums mt-0.5 ${pl >= 0 ? 'text-[#4CC38A]' : 'text-[#F26D68]'}`}>
+                                {pl >= 0 ? '+' : ''}₺{pl.toLocaleString()}
+                            </p>
+                        </div>
+                        <div className="px-4 py-3 rounded-xl bg-white/[0.06] border border-white/10">
+                            <p className="text-xs text-[#A69F93]">Updated net worth</p>
+                            <p className={`font-mono text-xl font-medium tabular-nums mt-0.5 ${r.financials.netWorth >= 100000 ? 'text-white' : 'text-[#F26D68]'}`}>
+                                ₺{r.financials.netWorth.toLocaleString()}
+                            </p>
+                        </div>
+                        <div className="col-span-2 sm:col-span-1 px-4 py-3 rounded-xl bg-white/[0.06] border border-white/10">
+                            <p className="text-xs text-[#A69F93]">Units sold / demand</p>
+                            <p className="font-mono text-xl font-medium tabular-nums text-white mt-0.5">
+                                {r.sales.unitsSold.toLocaleString()} <span className="text-xs text-[#A69F93]">/ {r.sales.actualDemand.toLocaleString()}</span>
+                            </p>
+                        </div>
+                    </div>
+                </header>
+
+                {/* Operational Alerts */}
+                {r.alerts && r.alerts.length > 0 && (
+                    <section className="space-y-2.5">
+                        {r.alerts.map((alert, i) => {
+                            const style =
+                                alert.type === 'crisis'
+                                    ? 'bg-[#FCEAE8] border-[#C23B32]/30 text-[#8F241D]'
+                                    : alert.type === 'warning'
+                                        ? 'bg-[#FDF3E3] border-[#B4690E]/30 text-[#7A4406]'
+                                        : 'bg-[#EAF1FA] border-[#265C9B]/25 text-[#1B426E]';
+                            return (
+                                <div key={i} className={`px-4 py-3 rounded-xl border flex items-start gap-3 text-sm ${style}`}>
+                                    <Icon name={alert.iconKey || 'alert'} size={17} className="mt-0.5 shrink-0" />
+                                    <div>
+                                        <p className="font-medium">{alert.title}</p>
+                                        <p className="text-xs opacity-90 mt-0.5">{alert.message}</p>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </section>
                 )}
 
-                {/* ─── Two-Column Layout ─── */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-
-                    {/* ── SALES ── */}
-                    <div className="bg-white rounded-xl card-shadow p-5">
-                        <h3 className="text-sm font-bold text-gray-800 mb-3 flex items-center gap-2">
-                            <span className="text-lg">📊</span> Sales
-                        </h3>
-                        <div className="grid grid-cols-2 gap-2 mb-3">
-                            <Stat label="Active Forecast" value={r.sales.forecast} color="text-blue-600" />
-                            <Stat label="Actual Demand" value={r.sales.actualDemand} color="text-indigo-600" />
-                            <Stat label="Units Sold" value={r.sales.unitsSold} color="text-green-600" />
-                            <Stat label="Lost Sales" value={r.sales.lostSales} color={r.sales.lostSales > 0 ? 'text-red-600' : 'text-gray-400'} />
+                {/* 4-Department Result Cards */}
+                <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    {/* Sales */}
+                    <div className="surface-card rounded-2xl p-6">
+                        <div className="flex items-center justify-between mb-4">
+                            <div className="flex items-center gap-2.5">
+                                <span className="w-8 h-8 rounded-lg bg-[#1F7A6B] text-white flex items-center justify-center">
+                                    <Icon name="trendingUp" size={16} />
+                                </span>
+                                <h2 className="font-display text-base font-medium text-[#1C1B18]">Sales</h2>
+                            </div>
+                            <span className="text-xs text-[#7A746A]">{formatMethodLabel(r.sales.forecastMethod)}</span>
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <Stat
-                                label="Forecast Accuracy"
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <MetricCell label="Current Round Forecast" value={r.sales.forecast.toLocaleString()} />
+                            <MetricCell label="Actual demand" value={r.sales.actualDemand.toLocaleString()} />
+                            <MetricCell
+                                label="Forecast accuracy"
                                 value={`${(r.sales.forecastAccuracy * 100).toFixed(1)}%`}
-                                color={r.sales.forecastAccuracy >= 0.9 ? 'text-green-600' : r.sales.forecastAccuracy >= 0.75 ? 'text-yellow-600' : 'text-red-600'}
+                                tone={r.sales.forecastAccuracy >= 0.85 ? 'positive' : r.sales.forecastAccuracy >= 0.7 ? 'warning' : 'negative'}
                             />
-                            <Stat label="Revenue" value={`₺${r.sales.revenue.toLocaleString()}`} color="text-green-600" />
+                            <MetricCell
+                                label="Lost sales"
+                                value={r.sales.lostSales.toLocaleString()}
+                                tone={r.sales.lostSales > 0 ? 'negative' : 'neutral'}
+                            />
                         </div>
-                        {r.sales.forecastMethod && (
-                            <p className="text-xs text-gray-400 mt-2">Method: {r.sales.forecastMethod}</p>
-                        )}
                         {r.sales.nextForecast && (
-                            <p className="text-xs text-green-600 mt-1 font-semibold">Next round forecast submitted: {r.sales.nextForecast}</p>
-                        )}
-                    </div>
-
-                    {/* ── PRODUCTION ── */}
-                    <div className="bg-white rounded-xl card-shadow p-5">
-                        <h3 className="text-sm font-bold text-gray-800 mb-3 flex items-center gap-2">
-                            <span className="text-lg">🏭</span> Production
-                        </h3>
-                        <div className="grid grid-cols-2 gap-2 mb-3">
-                            <Stat label="Planned MPS" value={r.production.mpsQuantity} color="text-blue-600" />
-                            <Stat
-                                label="Effective MPS"
-                                value={r.production.effectiveMPS}
-                                color={r.production.effectiveMPS < r.production.mpsQuantity ? 'text-yellow-600' : 'text-blue-600'}
-                                sub={r.production.effectiveMPS < r.production.mpsQuantity ? 'limited by materials' : null}
-                            />
-                            <Stat label="Actual Output" value={r.production.actualProduction} color="text-green-600" />
-                            <Stat
-                                label="Scrap"
-                                value={r.production.scrap}
-                                color={r.production.scrap > 0 ? 'text-red-600' : 'text-gray-400'}
-                            />
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <Stat
-                                label="Efficiency"
-                                value={`${(r.production.efficiency * 100).toFixed(1)}%`}
-                                color={r.production.efficiency >= 0.8 ? 'text-green-600' : r.production.efficiency >= 0.6 ? 'text-yellow-600' : 'text-red-600'}
-                            />
-                            <Stat label="Production Cost" value={`₺${r.production.totalCost.toLocaleString()}`} color="text-red-600" />
-                        </div>
-                        {r.production.nextGoal && (
-                            <p className="text-xs text-purple-600 mt-2 font-semibold">
-                                Next production goal: {r.production.nextGoal.mpsQuantity} units for Round {r.production.nextGoal.targetTurn}
+                            <p className="text-xs text-[#1F7A6B] font-medium mt-3 font-mono tabular-nums">
+                                Next round forecast submitted: {r.sales.nextForecast.toLocaleString()} units
                             </p>
                         )}
-                        {r.production.crisis && (
-                            <p className="text-xs text-red-500 mt-2">⚡ Crisis: {r.production.crisis.name}</p>
+                    </div>
+
+                    {/* Production */}
+                    <div className="surface-card rounded-2xl p-6">
+                        <div className="flex items-center justify-between mb-4">
+                            <div className="flex items-center gap-2.5">
+                                <span className="w-8 h-8 rounded-lg bg-[#B86B11] text-white flex items-center justify-center">
+                                    <Icon name="factory" size={16} />
+                                </span>
+                                <h2 className="font-display text-base font-medium text-[#1C1B18]">Production</h2>
+                            </div>
+                            <span className="font-mono text-xs text-[#7A746A] tabular-nums">
+                                Cost ₺{r.production.totalCost.toLocaleString()}
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <MetricCell label="Saved goal" value={r.production.mpsQuantity.toLocaleString()} />
+                            <MetricCell
+                                label="Effective MPS"
+                                value={r.production.effectiveMPS.toLocaleString()}
+                                tone={r.production.effectiveMPS < r.production.mpsQuantity ? 'warning' : 'neutral'}
+                                sub={r.production.effectiveMPS < r.production.mpsQuantity ? 'capped by stock' : null}
+                            />
+                            <MetricCell label="Actual output" value={r.production.actualProduction.toLocaleString()} tone="positive" />
+                            <MetricCell
+                                label="Efficiency · Scrap"
+                                value={`${(r.production.efficiency * 100).toFixed(1)}%`}
+                                sub={`${r.production.scrap.toLocaleString()} units scrapped`}
+                                tone={r.production.scrap > 0 ? 'warning' : 'neutral'}
+                            />
+                        </div>
+                        {r.production.nextGoal && (
+                            <p className="text-xs text-[#B86B11] font-medium mt-3 font-mono tabular-nums">
+                                Next production goal: {r.production.nextGoal.mpsQuantity.toLocaleString()} units for Round {r.production.nextGoal.targetTurn}
+                            </p>
                         )}
                     </div>
 
-                    {/* ── PURCHASING ── */}
-                    <div className="bg-white rounded-xl card-shadow p-5">
-                        <h3 className="text-sm font-bold text-gray-800 mb-3 flex items-center gap-2">
-                            <span className="text-lg">🛒</span> Purchasing
-                        </h3>
-                        <div className="grid grid-cols-2 gap-2 mb-3">
-                            <Stat
-                                label="Boxes Ordered"
-                                value={r.purchasing.orders.boxes.quantity}
-                                color="text-amber-600"
-                                sub={r.purchasing.orders.boxes.quantity > 0 ? r.purchasing.orders.boxes.supplierName : null}
+                    {/* Purchasing */}
+                    <div className="surface-card rounded-2xl p-6">
+                        <div className="flex items-center justify-between mb-4">
+                            <div className="flex items-center gap-2.5">
+                                <span className="w-8 h-8 rounded-lg bg-[#265C9B] text-white flex items-center justify-center">
+                                    <Icon name="shoppingCart" size={16} />
+                                </span>
+                                <h2 className="font-display text-base font-medium text-[#1C1B18]">Purchasing</h2>
+                            </div>
+                            <span className="font-mono text-xs text-[#7A746A] tabular-nums">
+                                Cost ₺{r.purchasing.totalCost.toLocaleString()}
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <MetricCell
+                                label="Boxes ordered"
+                                value={r.purchasing.orders.boxes.quantity.toLocaleString()}
+                                sub={r.purchasing.orders.boxes.quantity > 0 ? r.purchasing.orders.boxes.supplierName : 'No order'}
                             />
-                            <Stat
-                                label="Labels Ordered"
-                                value={r.purchasing.orders.labels.quantity}
-                                color="text-blue-600"
-                                sub={r.purchasing.orders.labels.quantity > 0 ? r.purchasing.orders.labels.supplierName : null}
+                            <MetricCell
+                                label="Labels ordered"
+                                value={r.purchasing.orders.labels.quantity.toLocaleString()}
+                                sub={r.purchasing.orders.labels.quantity > 0 ? r.purchasing.orders.labels.supplierName : 'No order'}
                             />
-                            <Stat
-                                label="Target Boxes Left"
-                                value={r.purchasing.endingBoxes}
-                                color="text-amber-700"
+                            <MetricCell
+                                label="Projected boxes left"
+                                value={r.purchasing.endingBoxes.toLocaleString()}
                                 sub={r.purchasing.targetTurn ? `after Round ${r.purchasing.targetTurn} goal` : null}
                             />
-                            <Stat
-                                label="Target Labels Left"
-                                value={r.purchasing.endingLabels}
-                                color="text-blue-700"
+                            <MetricCell
+                                label="Projected labels left"
+                                value={r.purchasing.endingLabels.toLocaleString()}
                                 sub={r.purchasing.targetTurn ? `after Round ${r.purchasing.targetTurn} goal` : null}
                             />
                         </div>
-
                         {typeof r.purchasing.desiredProduction === 'number' && (
-                            <p className="text-xs text-gray-500 mb-2">
-                                Production target: {r.purchasing.desiredProduction} units
+                            <p className="text-xs text-[#57524A] mt-3">
+                                Target {r.purchasing.desiredProduction.toLocaleString()} units ·{' '}
                                 {r.purchasing.boxShortage || r.purchasing.labelShortage ? (
-                                    <span className="text-red-600 font-semibold">
-                                        {' '}• Shortage: {r.purchasing.boxShortage} boxes, {r.purchasing.labelShortage} labels
+                                    <span className="text-[#C23B32] font-medium">
+                                        Short {r.purchasing.boxShortage} boxes, {r.purchasing.labelShortage} labels
                                     </span>
                                 ) : (
-                                    <span className="text-green-600 font-semibold"> • Covered by target round</span>
+                                    <span className="text-[#1E7E4E] font-medium">Covered by target round</span>
                                 )}
                             </p>
                         )}
-
-                        {/* Arrived */}
-                        {r.purchasing.arrivedOrders && r.purchasing.arrivedOrders.length > 0 && (
-                            <div className="mb-2">
-                                <p className="text-xs font-bold text-green-700 mb-1">✅ Arrived This Round</p>
-                                {r.purchasing.arrivedOrders.map((o, i) => (
-                                    <p key={i} className="text-xs text-green-600">
-                                        {o.supplierName}: {o.boxes > 0 && `📦${o.boxes}`} {o.labels > 0 && `🏷️${o.labels}`}
-                                    </p>
-                                ))}
-                            </div>
-                        )}
-
-                        {/* Pending */}
-                        {r.purchasing.pendingOrders && r.purchasing.pendingOrders.length > 0 && (
-                            <div className="mb-2">
-                                <p className="text-xs font-bold text-orange-700 mb-1">📦 In Transit</p>
-                                {r.purchasing.pendingOrders.map((o, i) => (
-                                    <p key={i} className="text-xs text-orange-600">
-                                        {o.supplierName}: arrives R{o.arrivalTurn}
-                                        {o.boxes > 0 && ` 📦${o.boxes}`}
-                                        {o.labels > 0 && ` 🏷️${o.labels}`}
-                                    </p>
-                                ))}
-                            </div>
-                        )}
-
-                        <Stat label="Purchasing Cost" value={`₺${r.purchasing.totalCost.toLocaleString()}`} color="text-red-600" />
-                        {r.purchasing.crisis && (
-                            <p className="text-xs text-red-500 mt-2">⚡ Crisis: {r.purchasing.crisis.name}</p>
-                        )}
                     </div>
 
-                    {/* ── LOGISTICS ── */}
-                    <div className="bg-white rounded-xl card-shadow p-5">
-                        <h3 className="text-sm font-bold text-gray-800 mb-3 flex items-center gap-2">
-                            <span className="text-lg">🚚</span> Logistics
-                        </h3>
-                        <div className="grid grid-cols-2 gap-2 mb-3">
-                            <Stat label="Route Distance" value={`${Math.round(r.logistics.routeDistance)} km`} color="text-blue-600" />
-                            <Stat label="Transport Cost" value={`₺${r.logistics.transportCost.toLocaleString()}`} color="text-red-600" />
-                            <Stat
-                                label="Efficiency"
+                    {/* Logistics */}
+                    <div className="surface-card rounded-2xl p-6">
+                        <div className="flex items-center justify-between mb-4">
+                            <div className="flex items-center gap-2.5">
+                                <span className="w-8 h-8 rounded-lg bg-[#C84B24] text-white flex items-center justify-center">
+                                    <Icon name="truck" size={16} />
+                                </span>
+                                <h2 className="font-display text-base font-medium text-[#1C1B18]">Logistics</h2>
+                            </div>
+                            <span className="font-mono text-xs text-[#7A746A] tabular-nums">
+                                Cost ₺{r.logistics.transportCost.toLocaleString()}
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <MetricCell label="Route distance" value={`${Math.round(r.logistics.routeDistance).toLocaleString()} km`} />
+                            <MetricCell label="Cities served" value={r.logistics.customerCount.toLocaleString()} />
+                            <MetricCell
+                                label="Route efficiency"
                                 value={r.logistics.efficiency !== null ? `${(r.logistics.efficiency * 100).toFixed(0)}%` : 'N/A'}
-                                color={r.logistics.efficiency >= 0.8 ? 'text-green-600' : r.logistics.efficiency >= 0.5 ? 'text-yellow-600' : 'text-red-600'}
+                                tone={r.logistics.efficiency >= 0.8 ? 'positive' : r.logistics.efficiency >= 0.5 ? 'warning' : 'negative'}
                             />
-                            <Stat label="Customers" value={r.logistics.customerCount} color="text-purple-600" />
+                            <MetricCell label="Transport cost" value={`₺${r.logistics.transportCost.toLocaleString()}`} />
                         </div>
                     </div>
-                </div>
+                </section>
 
-                {/* ─── Financial Summary ─── */}
-                <div className="bg-white rounded-xl card-shadow p-5 mb-6">
-                    <h3 className="text-sm font-bold text-gray-800 mb-3">💰 Financial Closing</h3>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
-                        <Stat label="Revenue" value={`₺${r.financials.revenue.toLocaleString()}`} color="text-green-600" />
-                        <Stat label="Production" value={`₺${r.financials.productionCost.toLocaleString()}`} color="text-red-600" />
-                        <Stat label="Purchasing" value={`₺${r.financials.purchasingCost.toLocaleString()}`} color="text-red-600" />
-                        <Stat label="Logistics" value={`₺${r.financials.logisticsCost.toLocaleString()}`} color="text-red-600" />
-                    </div>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
-                        <Stat label="Strategic Decision Cost" value={`₺${r.financials.strategicCost.toLocaleString()}`} color="text-purple-600" />
-                        <Stat
-                            label="Raw Material Holding Cost"
-                            value={`₺${(r.financials.rawMaterialHolding || 0).toLocaleString()}`}
-                            color="text-orange-500"
-                        />
-                        <Stat
-                            label="Finished Goods Holding Cost"
-                            value={`₺${(r.financials.finishedGoodsHolding || 0).toLocaleString()}`}
-                            color="text-orange-700"
-                        />
-                        {r.financials.overflowPenalty > 0 && (
-                            <Stat label="Overflow Penalty" value={`₺${r.financials.overflowPenalty.toLocaleString()}`} color="text-red-600" />
+                {/* Reconciling Financial Ledger */}
+                <section className="surface-card rounded-2xl p-6">
+                    <h2 className="font-display text-base font-medium text-[#1C1B18] mb-4">
+                        Financial closing statement
+                    </h2>
+                    <div className="divide-y divide-[#1C1B18]/10 text-sm">
+                        <div className="py-2.5 flex justify-between">
+                            <span className="text-[#57524A]">Sales revenue ({r.sales.unitsSold.toLocaleString()} units)</span>
+                            <span className="font-mono font-medium text-[#1E7E4E] tabular-nums">+₺{r.financials.revenue.toLocaleString()}</span>
+                        </div>
+                        <div className="py-2.5 flex justify-between">
+                            <span className="text-[#57524A]">
+                                Production cost (incl. ₺{(r.financials.finishedGoodsHolding || 0).toLocaleString()} finished goods holding)
+                            </span>
+                            <span className="font-mono text-[#C23B32] tabular-nums">-₺{r.financials.productionCost.toLocaleString()}</span>
+                        </div>
+                        <div className="py-2.5 flex justify-between">
+                            <span className="text-[#57524A]">
+                                Purchasing cost (incl. ₺{(r.financials.rawMaterialHolding || 0).toLocaleString()} raw holding{r.financials.overflowPenalty > 0 ? ` + ₺${r.financials.overflowPenalty.toLocaleString()} overflow` : ''})
+                            </span>
+                            <span className="font-mono text-[#C23B32] tabular-nums">-₺{r.financials.purchasingCost.toLocaleString()}</span>
+                        </div>
+                        <div className="py-2.5 flex justify-between">
+                            <span className="text-[#57524A]">Logistics &amp; fleet cost</span>
+                            <span className="font-mono text-[#C23B32] tabular-nums">-₺{r.financials.logisticsCost.toLocaleString()}</span>
+                        </div>
+                        <div className="py-2.5 flex justify-between">
+                            <span className="text-[#57524A]">Market strategy cost</span>
+                            <span className="font-mono text-[#C23B32] tabular-nums">-₺{r.financials.strategicCost.toLocaleString()}</span>
+                        </div>
+                        {fixedOverhead > 0 && (
+                            <div className="py-2.5 flex justify-between">
+                                <span className="text-[#57524A]">Fixed plant &amp; fleet overhead</span>
+                                <span className="font-mono text-[#C23B32] tabular-nums">-₺{fixedOverhead.toLocaleString()}</span>
+                            </div>
                         )}
-                        <Stat
-                            label="Round P/L"
-                            value={`₺${r.financials.roundProfitLoss >= 0 ? '+' : ''}${r.financials.roundProfitLoss.toLocaleString()}`}
-                            color={r.financials.roundProfitLoss >= 0 ? 'text-green-700' : 'text-red-700'}
-                        />
+                        {forecastVarianceFee > 0 && (
+                            <div className="py-2.5 flex justify-between">
+                                <span className="text-[#57524A]">Forecast planning variance (&gt;5% error)</span>
+                                <span className="font-mono text-[#C23B32] tabular-nums">-₺{forecastVarianceFee.toLocaleString()}</span>
+                            </div>
+                        )}
+                        {lostSalesPenalty > 0 && (
+                            <div className="py-2.5 flex justify-between">
+                                <span className="text-[#57524A]">Lost sales penalty ({r.sales.lostSales.toLocaleString()} × ₺{LOGISTICS_CONFIG.lostSalesPenalty || 10})</span>
+                                <span className="font-mono text-[#C23B32] tabular-nums">-₺{lostSalesPenalty.toLocaleString()}</span>
+                            </div>
+                        )}
+                        <div className="pt-3.5 flex justify-between items-baseline font-medium">
+                            <span className="text-[#1C1B18]">Round net profit / loss</span>
+                            <span className={`font-mono text-lg tabular-nums ${pl >= 0 ? 'text-[#1E7E4E]' : 'text-[#C23B32]'}`}>
+                                {pl >= 0 ? '+' : ''}₺{pl.toLocaleString()}
+                            </span>
+                        </div>
                     </div>
+                </section>
 
-                    <div className="flex justify-between items-center p-4 bg-purple-50 rounded-lg border-2 border-purple-200 mt-2">
-                        <span className="text-lg font-bold text-purple-800">Updated Net Worth</span>
-                        <span className={`text-2xl font-bold ${r.financials.netWorth >= 100000 ? 'text-green-600' : 'text-red-600'}`}>
-                            ₺{r.financials.netWorth.toLocaleString()}
-                        </span>
-                    </div>
-                </div>
-
-                {/* ─── Continue ─── */}
-                <div className="text-center">
+                {/* Continue Action */}
+                <div className="flex justify-end">
                     <button
+                        type="button"
                         onClick={onContinue}
-                        className="gradient-bg text-white font-bold text-xl px-12 py-4 rounded-full hover:shadow-2xl transform hover:scale-105 transition-all duration-300"
+                        className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#C84B24] hover:bg-[#A93D1B] text-white font-medium text-base active:scale-[0.98] transition-[background-color,transform] duration-150"
                     >
-                        {isLastTurn ? '📋 View Final Report' : `⏳ Continue to Round ${r.turn + 1}`}
+                        <span>
+                            {isLastTurn
+                                ? 'View final report'
+                                : isVotingNext
+                                    ? 'Open team investment vote'
+                                    : `Continue to Round ${r.turn + 1}`}
+                        </span>
+                        <Icon name="arrowRight" size={18} />
                     </button>
                 </div>
             </div>

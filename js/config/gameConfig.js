@@ -3,50 +3,53 @@ const { useState, useEffect } = React;
 // =============================================================================
 // GAME CONFIGURATION
 // =============================================================================
-// All static game rules are organized under the GameConfig namespace.
-// Each module has its own sub-object. To tune the simulation, edit values here.
-// At the bottom of this file, backwards-compatible shims retain the old global
-// names so that no other files need to change.
+// Single source of truth for economic constants, suppliers, customer cities,
+// foreshadowed market events, campaign presets, and initial state factory.
 // =============================================================================
 
 const GameConfig = {
 
     // -------------------------------------------------------------------------
-    // CORE — Global game constants shared across all modules
+    // CORE — Global simulation constants shared across all modules
     // -------------------------------------------------------------------------
     core: {
-        totalTurns: 20,
-        baseCapacity: 1000,         // Units of production capacity
-        // NOTE: Raw material costs are owned by Purchasing (supplier prices).
-        //       Production only charges conversion cost.
-        conversionCost: 12,         // ₺ cost to assemble one finished unit
-        scrapProbability: 0.05,     // 5% chance of a scrap event per round
-        scrapAmount: 0.02           // 2% of batch scrapped when event fires
+        totalTurns: 12,                 // Default classroom standard (selectable: 8, 12, or 20)
+        campaignPresets: [
+            { id: 'sprint', turns: 8, label: 'Quick Sprint', durationHint: '~15 min', description: 'Fast 8-round run with 1 strategic board vote' },
+            { id: 'standard', turns: 12, label: 'Classroom Standard', durationHint: '~25 min', description: 'Balanced 12-round course session with 2 board votes' },
+            { id: 'full', turns: 20, label: 'Full Campaign', durationHint: '~40 min', description: 'Extended 20-round executive run with 4 board votes' }
+        ],
+        baseCapacity: 1400,             // Balanced starting plant capacity (units/round)
+        startingNetWorth: 100000,       // Opening capital (₺)
+        fixedOverheadPerRound: 16000,   // Facility rent, base labor & fleet upkeep per round (₺)
+        conversionCost: 12,             // Assembly cost per finished unit (₺)
+        scrapProbability: 0.05,
+        scrapAmount: 0.02               // 2% baseline scrap rate
     },
 
     // -------------------------------------------------------------------------
-    // SALES — Demand model, pricing, and strategic decision options
+    // SALES — Demand model, pricing, forecast alignment, and strategy options
     // -------------------------------------------------------------------------
     sales: {
         initialDemandHistory: [
-            { turn: -9, demand: 1100 },
-            { turn: -8, demand: 1150 },
-            { turn: -7, demand: 1220 },
-            { turn: -6, demand: 1280 },
-            { turn: -5, demand: 1350 },
-            { turn: -4, demand: 1410 },
-            { turn: -3, demand: 1490 },
-            { turn: -2, demand: 1580 },
-            { turn: -1, demand: 1680 },
+            { turn: -9, demand: 1280 },
+            { turn: -8, demand: 1330 },
+            { turn: -7, demand: 1390 },
+            { turn: -6, demand: 1440 },
+            { turn: -5, demand: 1500 },
+            { turn: -4, demand: 1560 },
+            { turn: -3, demand: 1620 },
+            { turn: -2, demand: 1680 },
+            { turn: -1, demand: 1740 },
             { turn: 0, demand: 1800 }
         ],
-        demandVariability: 0.15,    // ±15% stochastic noise per round
-        smoothingAlpha: 0.3,        // Exponential-smoothing α factor
-        basePrice: 59,              // ₺ selling price per unit (before multipliers)
-        marketGrowthRate: 0.005,    // +0.5% market growth applied to demand each round
+        demandVariability: 0.14,        // ±14% stochastic noise per round
+        smoothingAlpha: 0.3,
+        basePrice: 59,                  // Base selling price per unit (₺)
+        marketGrowthRate: 0.005,        // +0.5% per round baseline growth
+        forecastToleranceRatio: 0.05,   // 5% error tolerance before planning variance fee applies
+        forecastVarianceFeePerUnit: 2,  // ₺/unit rescheduling overhead for forecast error beyond 5%
 
-        // Strategic decisions players make before submitting a sales forecast.
-        // Simplified to a single strategic choice.
         strategicDecisions: [
             {
                 id: 'overall_strategy',
@@ -89,81 +92,121 @@ const GameConfig = {
     },
 
     // -------------------------------------------------------------------------
-    // PURCHASING — Budget rules, warehouse, suppliers, and crises
+    // FORESHADOWED MARKET EVENTS — Announced 1 round in advance for strategic play
+    // Deterministic per classCode/seed so every competing team faces the same arc.
+    // -------------------------------------------------------------------------
+    events: {
+        catalog: [
+            {
+                id: 'retail_surge',
+                title: 'Seasonal Packaging Surge',
+                category: 'demand',
+                summary: 'Major retail promotions lift expected market demand by +18%.',
+                actionHint: 'Sales should raise next round forecast; Production should verify plant capacity.',
+                effects: { demandMultiplier: 1.18 }
+            },
+            {
+                id: 'pulp_tightness',
+                title: 'Raw Pulp Supply Tightness',
+                category: 'purchasing',
+                summary: 'Corrugated board and label stock prices rise +20% for one round.',
+                actionHint: 'Purchasing can pre-order stock this round before supplier rates climb.',
+                effects: { materialPriceMultiplier: 1.20 }
+            },
+            {
+                id: 'diesel_surcharge',
+                title: 'Anatolian Diesel Surcharge',
+                category: 'logistics',
+                summary: 'Highway fuel surcharges increase route transport costs by +25%.',
+                actionHint: 'Logistics should tighten stops and lower cruise speed within the 40h cap.',
+                effects: { logisticsCostMultiplier: 1.25 }
+            },
+            {
+                id: 'market_cooldown',
+                title: 'Regional Order Cooldown',
+                category: 'demand',
+                summary: 'B2B customers draw down inventory, pulling expected demand down by −14%.',
+                actionHint: 'Avoid overproducing next round to keep finished-goods holding costs low.',
+                effects: { demandMultiplier: 0.86 }
+            },
+            {
+                id: 'export_contract',
+                title: 'Premium Export Contract',
+                category: 'sales',
+                summary: 'High-margin export orders raise demand +12% and boost selling price by +₺4/unit.',
+                actionHint: 'Maximize fulfillment next round to capture the higher unit margin.',
+                effects: { demandMultiplier: 1.12, priceBonusPerUnit: 4 }
+            },
+            {
+                id: 'port_congestion',
+                title: 'Port Congestion Advisory',
+                category: 'purchasing',
+                summary: 'Long-distance supplier deliveries take +1 extra round of lead time.',
+                actionHint: 'Rely on safety stock or short-lead suppliers until transit clears.',
+                effects: { leadTimePenalty: 1 }
+            }
+        ]
+    },
+
+    // -------------------------------------------------------------------------
+    // PURCHASING — Ordering rules, warehouse, suppliers, and crises
     // -------------------------------------------------------------------------
     purchasing: {
-        orderingCost: 1000,          // ₺ fixed cost per purchase order (encourages EOQ batching)
-        holdingCostPerUnit: 0.90,   // ₺ blended default (for backwards compat); use per-material below
-        holdingCostBox: 1.0,        // ₺ per box held in warehouse per round
-        holdingCostLabel: 0.80,     // ₺ per label held in warehouse per round
-        overflowPenaltyPerUnit: 5,  // ₺ extra per unit stored beyond warehouse capacity
+        orderingCost: 1000,
+        holdingCostPerUnit: 0.90,
+        holdingCostBox: 1.0,
+        holdingCostLabel: 0.80,
+        overflowPenaltyPerUnit: 5,
 
-        // Purchasing Advice Model (EOQ + Quantity Discount + Stockout Penalty)
-        // -------------------------------------------------------------------
         calculatePurchaseAdvice: (demand, holdingCost, materialType, context) => {
+            if (typeof PurchasingCalculator !== 'undefined') {
+                return PurchasingCalculator.calculatePurchaseAdvice(demand, holdingCost, materialType, context);
+            }
             const ctx = context || {};
+            const suppliers = ctx.suppliers || GameConfig.purchasing.suppliers;
             const currentStock = ctx.currentStock || 0;
             const pendingArrivals = ctx.pendingArrivals || 0;
             const plannedRequirement = Math.max(0, Math.round(
                 ctx.rawNeed !== undefined ? ctx.rawNeed : demand
             ));
 
-            // Net demand subtracts raw materials we already have or that are arriving
             const netDemand = Math.max(0, plannedRequirement - currentStock - pendingArrivals);
-
             if (netDemand <= 0) {
                 return { supplier: null, Q: 0, netDemand: 0, reason: 'Stock covers demand.' };
             }
 
-            // Variables for EOQ mathematically
-            const S = GameConfig.purchasing.orderingCost || 2500;
-            const D = plannedRequirement; // Planned production material need
-            const H = holdingCost;
-
-            // Global stockout penalty
-            const lostSalesPenalty = (GameConfig.logistics && GameConfig.logistics.lostSalesPenalty) ? GameConfig.logistics.lostSalesPenalty : 10;
+            const S = GameConfig.purchasing.orderingCost || 1000;
+            const D = plannedRequirement;
+            const H = holdingCost > 0 ? holdingCost : 1;
+            const lostSalesPenalty = (GameConfig.logistics && GameConfig.logistics.lostSalesPenalty) || 10;
 
             let bestOption = null;
             let lowestEvaluatedCost = Infinity;
 
-            for (const supplier of GameConfig.purchasing.suppliers) {
-                // Stockout Evaluation (if stock is 0, lead time 3 means 2 missing turns of production)
+            for (const supplier of suppliers) {
                 let stockoutUnits = 0;
                 if (supplier.leadTime > 1) {
                     const turnsMissed = supplier.leadTime - 1;
                     const requiredBeforeArrival = turnsMissed * D;
-
-                    // The factory can keep producing if current or already-pending raw materials cover the gap.
                     const survivalBuffer = currentStock + pendingArrivals;
                     stockoutUnits = Math.max(0, requiredBeforeArrival - survivalBuffer);
                 }
 
                 for (const tier of supplier.discountTiers) {
-                    // Classical Theoretical EOQ
                     const theoreticalEOQ = Math.round(Math.sqrt((2 * D * S) / H));
-
-                    let candidateQ;
-                    if (theoreticalEOQ < tier.minQuantity) {
-                        candidateQ = Math.max(netDemand, tier.minQuantity);
-                    } else {
-                        candidateQ = Math.max(netDemand, theoreticalEOQ);
-                    }
+                    const candidateQ = theoreticalEOQ < tier.minQuantity
+                        ? Math.max(netDemand, tier.minQuantity)
+                        : Math.max(netDemand, theoreticalEOQ);
 
                     let unitPrice = supplier.prices[materialType] * (1 - tier.discount);
                     if (supplier.isBundle) {
                         unitPrice *= 0.95;
                     }
 
-                    // Fix 1 & 2: Calculate standard cost per round
-                    // Cost = (Purchase) + (Setup per round) + (Holding per round)
                     const purchaseCostPerTurn = D * unitPrice;
                     const setupCostPerTurn = (D / candidateQ) * S;
                     const holdingCostPerTurn = (candidateQ / 2) * H;
-                    
-                    // Fix 2: Treat stockout penalty as an unamortized hit to the evaluation metric!
                     const unamortizedStockoutPenalty = stockoutUnits * lostSalesPenalty;
-
-                    // Compute overall evaluated cost for comparison
                     const totalEvaluatedCost = purchaseCostPerTurn + setupCostPerTurn + holdingCostPerTurn + unamortizedStockoutPenalty;
 
                     if (totalEvaluatedCost < lowestEvaluatedCost) {
@@ -174,30 +217,26 @@ const GameConfig = {
             }
 
             if (!bestOption) return { supplier: null, Q: 0, netDemand, reason: 'No viable option found.' };
-
             return { supplier: bestOption.supplier, Q: bestOption.Q, netDemand, reason: null };
         },
-
 
         warehouseUpgrades: {
             normal: {
                 name: 'Normal Upgrade',
-                capacityBoost: 0.20,        // +20% warehouse capacity
-                holdingCostReduction: 0.05, // -5% holding cost rate
+                capacityBoost: 0.20,
+                holdingCostReduction: 0.05,
                 cost: 2500,
                 constructionTurns: 2
             },
             large: {
                 name: 'Large Upgrade',
-                capacityBoost: 0.40,        // +40% warehouse capacity
-                holdingCostReduction: 0.10, // -10% holding cost rate
+                capacityBoost: 0.40,
+                holdingCostReduction: 0.10,
                 cost: 6000,
                 constructionTurns: 4
             }
         },
 
-        // Available raw material suppliers.
-        // Lead times differ per material — each supplier specializes differently.
         suppliers: [
             {
                 id: 1,
@@ -205,7 +244,7 @@ const GameConfig = {
                 prices: { boxes: 11, labels: 5.50 },
                 leadTime: 1,
                 discountTiers: [
-                    { minQuantity: 0, discount: 0 } // No bulk discounts, always high price but arrives instantly
+                    { minQuantity: 0, discount: 0 }
                 ]
             },
             {
@@ -215,8 +254,8 @@ const GameConfig = {
                 leadTime: 2,
                 discountTiers: [
                     { minQuantity: 0, discount: 0 },
-                    { minQuantity: 1500, discount: 0.05 }, // 5% off
-                    { minQuantity: 3000, discount: 0.10 }  // 10% off
+                    { minQuantity: 1500, discount: 0.05 },
+                    { minQuantity: 3000, discount: 0.10 }
                 ]
             },
             {
@@ -226,12 +265,11 @@ const GameConfig = {
                 leadTime: 3,
                 discountTiers: [
                     { minQuantity: 0, discount: 0 },
-                    { minQuantity: 4000, discount: 0.15 } // Huge discount but requires massive capital and holding risk
+                    { minQuantity: 4000, discount: 0.15 }
                 ]
             }
         ],
 
-        // Random crisis events that can hit the purchasing module
         crises: [
             {
                 id: 1,
@@ -255,10 +293,10 @@ const GameConfig = {
     },
 
     // -------------------------------------------------------------------------
-    // PRODUCTION — Scrap events that can disrupt a production round
+    // PRODUCTION — Holding cost and random disruptions
     // -------------------------------------------------------------------------
     production: {
-        holdingCostFinishedProduct: 2.20, // ₺ per finished product held in warehouse per round
+        holdingCostFinishedProduct: 2.20,
         crises: [
             {
                 id: 1,
@@ -288,11 +326,9 @@ const GameConfig = {
     },
 
     // -------------------------------------------------------------------------
-    // LOGISTICS — Vehicle fleet and customer delivery points
+    // LOGISTICS — Vehicle fleet and Anatolian delivery network
     // -------------------------------------------------------------------------
     logistics: {
-        // Company depot — top-left area of the map, ~50 km NW of Istanbul
-        // Istanbul is at (x:15, y:20). 50 km ≈ 5 coordinate units (1 unit = 10 km).
         depot: {
             id: 'DEPOT',
             name: 'Company Base',
@@ -300,33 +336,32 @@ const GameConfig = {
             y: 12
         },
 
-        maxRouteHours: 40,   // Each truck route must complete within 40 hours
+        maxRouteHours: 40,
 
         truckTypes: {
             small: {
                 id: 'small',
                 name: 'Small Truck',
-                capacity: 500,
+                capacity: 600,
                 maxStops: 4,
                 baseCost: 1000,
                 costPerKm: 2.5,
-                icon: '🚚',
-                purchaseCost: 8000   // One-time cost to buy an additional small truck
+                iconKey: 'truckSmall',
+                purchaseCost: 9000
             },
             big: {
                 id: 'big',
                 name: 'Big Truck',
-                capacity: 1100,
+                capacity: 1200,
                 maxStops: 8,
                 baseCost: 2500,
                 costPerKm: 5.0,
-                icon: '🚛',
-                purchaseCost: 18000  // One-time cost to buy an additional big truck
+                iconKey: 'truckBig',
+                purchaseCost: 19000
             }
         },
-        lostSalesPenalty: 10, // ₺ per unit
+        lostSalesPenalty: 10,
 
-        // Customer delivery locations (fixed coordinates on the logistics map)
         customers: [
             { id: 'M001', name: 'Istanbul', demand: 600, x: 15, y: 20 },
             { id: 'M002', name: 'Ankara', demand: 450, x: 45, y: 35 },
@@ -352,10 +387,10 @@ const GameConfig = {
     },
 
     // -------------------------------------------------------------------------
-    // INVESTMENT — Strategic investments available every 4 turns (team vote)
+    // INVESTMENT — Strategic board votes every 4 rounds
     // -------------------------------------------------------------------------
     investment: {
-        votingInterval: 4,  // Investment vote window opens every N turns
+        votingInterval: 4,
         options: [
             {
                 id: 'market_research',
@@ -363,9 +398,9 @@ const GameConfig = {
                 description: 'Detailed market analysis reduces demand uncertainty',
                 cost: 25000,
                 duration: 4,
-                icon: '📊',
+                iconKey: 'trendingUp',
                 effects: {
-                    demandVariabilityReduction: 0.05  // ±15% → ±10%
+                    demandVariabilityReduction: 0.05
                 }
             },
             {
@@ -374,10 +409,10 @@ const GameConfig = {
                 description: 'New equipment increases capacity and reduces scrap',
                 cost: 25000,
                 duration: 4,
-                icon: '🏭',
+                iconKey: 'factory',
                 effects: {
-                    capacityBonus: 200,     // +200 units capacity
-                    scrapReduction: 0.01    // -1% scrap rate
+                    capacityBonus: 250,
+                    scrapReduction: 0.01
                 }
             },
             {
@@ -386,10 +421,10 @@ const GameConfig = {
                 description: 'Strategic partnership reduces material costs and lead times',
                 cost: 25000,
                 duration: 4,
-                icon: '🤝',
+                iconKey: 'handshake',
                 effects: {
-                    materialCostReduction: 0.15, // -15% material costs
-                    leadTimeReduction: 1          // -1 turn lead time (min 1)
+                    materialCostReduction: 0.15,
+                    leadTimeReduction: 1
                 }
             },
             {
@@ -398,9 +433,9 @@ const GameConfig = {
                 description: 'Modern vehicles reduce transportation costs',
                 cost: 25000,
                 duration: 4,
-                icon: '🚛',
+                iconKey: 'truck',
                 effects: {
-                    transportCostReduction: 0.20  // -20% logistics cost
+                    transportCostReduction: 0.20
                 }
             }
         ]
@@ -428,13 +463,32 @@ function createSeededRandom(seedInput) {
     };
 }
 
+// Build a deterministic schedule of foreshadowed market events for a campaign.
+// Events fire at well-paced milestone rounds (e.g., R3, R6, R9, R13, R17) and are
+// announced 1 round ahead so teams can adapt proactively.
+function generateMarketEventSchedule(totalTurns, seedInput) {
+    const turns = Number(totalTurns) || GameConfig.core.totalTurns;
+    const eventTurns = [3, 6, 9, 13, 17].filter((t) => t <= turns);
+    const catalog = GameConfig.events.catalog;
+    const rng = seedInput ? createSeededRandom(`${seedInput}:market-events`) : Math.random;
 
-// =============================================================================
-// INITIAL GAME STATE
-// =============================================================================
-// Factory function — always derives starting values from GameConfig so that
-// editing a config value automatically reflects in the starting state.
-// =============================================================================
+    const pool = [...catalog];
+    for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+
+    const schedule = {};
+    eventTurns.forEach((roundNum, idx) => {
+        const evt = pool[idx % pool.length];
+        schedule[roundNum] = {
+            ...evt,
+            round: roundNum,
+            announcedRound: roundNum - 1
+        };
+    });
+    return schedule;
+}
 
 function createNeutralStrategicChoices() {
     return { overall_strategy: 'none' };
@@ -458,12 +512,11 @@ function createProductionGoal(targetTurn, mpsQuantity, boxesNeeded, labelsNeeded
     };
 }
 
-// Helper to dynamically generate demands summing to target
 function generateActiveDemands(targetDemand, minLocations = 12, maxLocations = 17, rng = Math.random) {
     const customers = GameConfig.logistics.customers;
+    const safeTarget = Math.max(200, Math.round(targetDemand || 1800));
     const numLocations = Math.floor(rng() * (maxLocations - minLocations + 1)) + minLocations;
 
-    // Select unique locations
     const shuffled = [...customers];
     for (let i = shuffled.length - 1; i > 0; i--) {
         const j = Math.floor(rng() * (i + 1));
@@ -471,18 +524,17 @@ function generateActiveDemands(targetDemand, minLocations = 12, maxLocations = 1
     }
     const selected = shuffled.slice(0, numLocations);
 
-    // Distribute totalUnits based on random weighting
-    let weights = selected.map(() => rng() * 0.5 + 0.5);
-    let totalWeight = weights.reduce((sum, w) => sum + w, 0);
+    const weights = selected.map(() => rng() * 0.5 + 0.5);
+    const totalWeight = weights.reduce((sum, w) => sum + w, 0);
 
-    let demands = {};
+    const demands = {};
     let currentSum = 0;
 
     selected.forEach((c, index) => {
         if (index === selected.length - 1) {
-            demands[c.id] = targetDemand - currentSum;
+            demands[c.id] = Math.max(10, safeTarget - currentSum);
         } else {
-            let demand = Math.round((weights[index] / totalWeight) * targetDemand);
+            let demand = Math.round((weights[index] / totalWeight) * safeTarget);
             if (demand < 10) demand = 10;
             demands[c.id] = demand;
             currentSum += demand;
@@ -494,6 +546,12 @@ function generateActiveDemands(targetDemand, minLocations = 12, maxLocations = 1
 
 function createInitialGameState(options) {
     const opts = options || {};
+    const totalTurns = [8, 12, 20].includes(Number(opts.totalTurns))
+        ? Number(opts.totalTurns)
+        : GameConfig.core.totalTurns;
+    const advisorMode = opts.advisorMode === 'challenge' ? 'challenge' : 'guided';
+    const eventsEnabled = opts.eventsEnabled !== false;
+
     const demandScenarioSeed = opts.demandScenarioSeed || opts.classCode || null;
     const historicalRng = demandScenarioSeed
         ? createSeededRandom(`${demandScenarioSeed}:initial-history`)
@@ -501,21 +559,33 @@ function createInitialGameState(options) {
     const activeDemandRng = demandScenarioSeed
         ? createSeededRandom(`${demandScenarioSeed}:active-demands:1`)
         : Math.random;
+
     const initialForecast = 1800;
     const neutralStrategy = createNeutralStrategicChoices();
+    const eventSchedule = eventsEnabled
+        ? generateMarketEventSchedule(totalTurns, demandScenarioSeed)
+        : {};
 
     return {
         currentTurn: 1,
+        totalTurns,
+        settings: {
+            totalTurns,
+            advisorMode,
+            eventsEnabled
+        },
         classCode: opts.classCode || null,
         demandScenarioSeed,
         demandScenarioHistory: [],
+        marketEvents: eventSchedule,
+        activeRoundDemandScenario: null,
         capacity: GameConfig.core.baseCapacity,
 
-        // Centralized inventory — single source of truth for all materials.
+        // Centralized inventory — balanced so Round 1 Purchasing is an active decision
         inventory: {
-            boxes: 2000,
-            labels: 2000,
-            finishedProducts: 2500
+            boxes: 1200,
+            labels: 1200,
+            finishedProducts: 2000
         },
 
         currentDemandForecast: initialForecast,
@@ -525,10 +595,9 @@ function createInitialGameState(options) {
         currentStrategicChoices: neutralStrategy,
         nextStrategicChoices: neutralStrategy,
 
-        systemRequirement: initialForecast,    // Current demand target for backwards-compatible screens
-        activeDemands: generateActiveDemands(initialForecast, 12, 17, activeDemandRng),  // Dynamic demands for this round
+        systemRequirement: initialForecast,
+        activeDemands: generateActiveDemands(initialForecast, 12, 17, activeDemandRng),
 
-        // Track which roles have submitted their decisions this round
         completedModules: {
             sales: false,
             production: false,
@@ -537,17 +606,16 @@ function createInitialGameState(options) {
         },
 
         history: [
-            { turn: 0, efficiency: 0.85, actualProduction: 850, scrap: 0 }
+            { turn: 0, efficiency: 0.85, actualProduction: 1190, scrap: 0 }
         ],
 
         totalCost: 0,
         cumulativeEfficiency: 0,
 
         salesData: {
-            demandHistory: GameConfig.sales.initialDemandHistory.map(record => ({
+            demandHistory: GameConfig.sales.initialDemandHistory.map((record) => ({
                 turn: record.turn,
-                // Apply ±10% variation to each historical turn
-                demand: Math.round(record.demand * (1 + (historicalRng() * 0.2 - 0.1)))
+                demand: Math.round(record.demand * (1 + (historicalRng() * 0.16 - 0.08)))
             })),
             forecastHistory: [],
             currentForecast: initialForecast,
@@ -569,30 +637,27 @@ function createInitialGameState(options) {
             holdingCostBox: GameConfig.purchasing.holdingCostBox,
             holdingCostLabel: GameConfig.purchasing.holdingCostLabel,
             upgradeCount: 0,
-            activeConstruction: null,   // { type: 'normal'|'large', arrivalTurn: number }
+            activeConstruction: null,
             totalHoldingCost: 0
         },
 
-        // Unified financial tracking for all revenue and costs
         financials: {
-            netWorth: 100000,           // Starting capital ₺100,000
-            revenueHistory: [],          // [{ turn, sales, total }]
-            costHistory: [],             // [{ turn, production, purchasing, logistics, strategic, total }]
-            netWorthHistory: [{ turn: 0, netWorth: 100000 }]
+            netWorth: GameConfig.core.startingNetWorth,
+            revenueHistory: [],
+            costHistory: [],
+            netWorthHistory: [{ turn: 0, netWorth: GameConfig.core.startingNetWorth }]
         },
 
-        // Logistics history across turns
         logistics: {
-            history: [],                 // [{ turn, routeDistance, transportCost, efficiency, customerCount }]
+            history: [],
             totalCost: 0,
-            // Each player starts with one big truck and one small truck
             ownedFleet: [
                 { id: 'default-big-1', type: 'big', label: 'Big Truck #1' },
                 { id: 'default-small-1', type: 'small', label: 'Small Truck #1' }
             ]
         },
 
-        crisisLog: [],                  // Chronological crisis log across all roles
+        crisisLog: [],
 
         production: {
             currentGoal: createEmptyProductionGoal(1),
@@ -600,29 +665,19 @@ function createInitialGameState(options) {
             lastExecutedGoal: null
         },
 
-        // MRP output from Production for Purchasing to read
         productionMRP: createEmptyProductionGoal(2),
 
-        // Investment voting system
         investment: {
-            activeInvestment: null,     // { id, name, startTurn, endTurn, effects }
+            activeInvestment: null,
             history: [],
             lastVoteTurn: 0
         }
     };
 }
 
-// Singleton instance used everywhere in the app
 const initialGameState = createInitialGameState();
 
-
-// =============================================================================
-// BACKWARDS-COMPATIBLE SHIMS
-// =============================================================================
-// These aliases preserve all existing global names so that no other file
-// (app.js, screen components, helpers) needs to be changed.
-// =============================================================================
-
+// Backwards-compatible shims
 const GAME_CONFIG = GameConfig.core;
 const SALES_CONFIG = GameConfig.sales;
 const PURCHASING_CONFIG = GameConfig.purchasing;

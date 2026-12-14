@@ -1,11 +1,10 @@
-// Firebase Firestore Service for Label & Co. multiplayer
+// Firebase Firestore Service for Label & Co. multiplayer & classroom tournaments
 // Plain JS — no JSX, no imports. Exposes global FirebaseService object.
 
 var FirebaseService = {
     db: null,
     initPromise: null,
 
-    // Initialize Firebase app and get Firestore instance
     init: function () {
         var self = this;
 
@@ -28,44 +27,47 @@ var FirebaseService = {
                 throw new Error('Firebase runtime config loader is not available');
             })
             .then(function (config) {
-            if (typeof firebase === 'undefined') {
+                if (typeof firebase === 'undefined') {
                     throw new Error('Firebase SDK not loaded');
-            }
-            if (!firebase.apps || firebase.apps.length === 0) {
+                }
+                if (!firebase.apps || firebase.apps.length === 0) {
                     firebase.initializeApp(config);
-            }
+                }
                 self.db = firebase.firestore();
-            console.log('FirebaseService initialized (Firestore)');
-            return true;
+                console.log('FirebaseService initialized (Firestore)');
+                return true;
             })
             .catch(function (e) {
-            console.warn('FirebaseService init failed:', e.message);
+                console.warn('FirebaseService init failed:', e.message);
                 self.initPromise = null;
-            return false;
+                return false;
             });
 
         return this.initPromise;
     },
 
-    // Helper: Check if adding new sessions will exceed the global limit (100)
     checkGameLimit: function (numToAdd) {
         var db = this.db;
-        return db.collection('sessions').get().then(function(snapshot) {
+        return db.collection('sessions').get().then(function (snapshot) {
             if (snapshot.size + numToAdd > 100) {
-                throw new Error('Global game limit reached (100). Please use the Admin Panel to clean up old database sessions.');
+                throw new Error('Global game limit reached (100). Use the Admin Panel to clean up old database sessions.');
             }
             return true;
         });
     },
 
-    // Create a new multiplayer session (instructor)
-    createSession: function (instructorName) {
-        var self = this;
+    // Create a new independent multiplayer session
+    createSession: function (instructorName, settings) {
         var db = this.db;
-        
-        return this.checkGameLimit(1).then(function() {
+        var opts = settings || {};
+
+        return this.checkGameLimit(1).then(function () {
             var roomCode = generateRoomCode();
-            var initialState = createInitialGameState();
+            var initialState = createInitialGameState({
+                totalTurns: opts.totalTurns,
+                advisorMode: opts.advisorMode,
+                eventsEnabled: opts.eventsEnabled
+            });
 
             var sessionDoc = {
                 roomCode: roomCode,
@@ -85,7 +87,8 @@ var FirebaseService = {
                     production: false,
                     purchasing: false,
                     logistics: false
-                }
+                },
+                votes: {}
             };
 
             return db.collection('sessions').doc(roomCode).set(sessionDoc)
@@ -95,10 +98,12 @@ var FirebaseService = {
         });
     },
 
-    // Join an existing session as a player
     joinSession: function (roomCode, playerName, role, forceJoin, expectedClassCode) {
         var db = this.db;
-        var code = roomCode.toUpperCase();
+        var code = String(roomCode || '').trim().toUpperCase();
+        if (!code || !playerName || !role) {
+            return Promise.resolve({ success: false, error: 'Missing room code, name, or role' });
+        }
         var docRef = db.collection('sessions').doc(code);
 
         return docRef.get().then(function (doc) {
@@ -106,32 +111,32 @@ var FirebaseService = {
                 return { success: false, error: 'Room not found' };
             }
             var data = doc.data();
-            if (data.status !== 'lobby' && data.status !== 'waiting_for_instructor' && data.status !== 'playing') {
+            var allowedStatuses = ['lobby', 'waiting_for_instructor', 'playing', 'paused', 'voting'];
+            if (allowedStatuses.indexOf(data.status) === -1) {
                 return { success: false, error: 'Cannot join this game right now' };
             }
             if (data.classCode && data.classCode !== expectedClassCode) {
                 return { success: false, error: 'This room belongs to a class. Please join via the Join Class menu.' };
             }
-            if (data.players[role] !== null) {
+            var players = data.players || {};
+            if (players[role] !== null && players[role] !== undefined) {
                 if (!forceJoin) {
-                    return { success: false, error: 'Role taken', isTaken: true, currentName: data.players[role].name };
+                    return { success: false, error: 'Role taken', isTaken: true, currentName: players[role].name };
                 } else {
-                    // forceJoin is true. Validate name match for reclaim
-                    if (playerName.trim().toLowerCase() !== data.players[role].name.trim().toLowerCase()) {
-                        return { success: false, error: 'Name mismatch. You must use the exact name (' + data.players[role].name + ') to reclaim this role.' };
+                    if (playerName.trim().toLowerCase() !== String(players[role].name || '').trim().toLowerCase()) {
+                        return { success: false, error: 'Name mismatch. You must use the exact name (' + players[role].name + ') to reclaim this role.' };
                     }
                 }
             }
 
             var update = {};
-            update['players.' + role] = { name: playerName };
+            update['players.' + role] = { name: playerName.trim() };
             return docRef.update(update).then(function () {
                 return { success: true };
             });
         });
     },
 
-    // Start the game (instructor only)
     startGame: function (roomCode) {
         return this.db.collection('sessions').doc(roomCode).update({
             status: 'playing',
@@ -139,17 +144,20 @@ var FirebaseService = {
         });
     },
 
-    // Subscribe to session changes in real-time
-    subscribeToSession: function (roomCode, callback) {
+    subscribeToSession: function (roomCode, callback, onError) {
         var docRef = this.db.collection('sessions').doc(roomCode);
         return docRef.onSnapshot(function (doc) {
             if (doc.exists) {
                 callback(doc.data());
             }
+        }, function (err) {
+            console.error('Session subscription error:', err);
+            if (typeof onError === 'function') onError(err);
         });
     },
 
-    // Submit a player's turn decision
+    // Submit a player's turn decision.
+    // Sales -> Production -> (Purchasing & Logistics run in parallel).
     submitTurn: function (roomCode, role, decisionData, currentTurn, newGameState) {
         var db = this.db;
         var self = this;
@@ -163,22 +171,30 @@ var FirebaseService = {
         var submissionUpdate = {};
         submissionUpdate['submissions.' + role] = true;
         submissionUpdate.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
-        
+
         return db.runTransaction(function (transaction) {
             return transaction.get(sessionRef).then(function (doc) {
                 if (!doc.exists) throw new Error('Session not found');
 
                 var data = doc.data();
+                if (data.status === 'paused') {
+                    throw new Error('Simulation is currently paused by the instructor.');
+                }
+                if (data.status !== 'playing') {
+                    throw new Error('Round submissions are currently closed.');
+                }
                 if (data.currentTurn !== currentTurn) {
                     throw new Error('This round is no longer active. Refresh the game state before submitting.');
                 }
                 if (data.submissions && data.submissions[role]) {
                     throw new Error('This role has already submitted for the current round.');
                 }
+
+                // Parallel handoff: after Production submits, Purchasing and Logistics can work simultaneously
                 var requiredRoles = {
                     production: ['sales'],
                     purchasing: ['production'],
-                    logistics: ['purchasing']
+                    logistics: ['production']
                 }[role] || [];
                 for (var i = 0; i < requiredRoles.length; i++) {
                     if (!data.submissions || !data.submissions[requiredRoles[i]]) {
@@ -196,8 +212,7 @@ var FirebaseService = {
         });
     },
 
-    // Merge only the submitting role's state changes into the latest Firestore state.
-    // This keeps a stale/reloaded tab from replacing earlier role updates in the same turn.
+    // Merge only the submitting role's disjoint state slice into the latest Firestore state
     mergeSubmittedGameState: function (role, latestState, submittedState) {
         if (!submittedState) return latestState;
         if (!latestState) return submittedState;
@@ -258,8 +273,8 @@ var FirebaseService = {
         return merged;
     },
 
-    // Advance to the next round (called when all submissions are in)
-    advanceTurn: function (roomCode, newGameState, currentTurn, results) {
+    // Advance to the next round, open a 4-player investment vote, or complete the game
+    advanceTurn: function (roomCode, newGameState, currentTurn, results, openInvestmentVote) {
         var db = this.db;
         var sessionRef = db.collection('sessions').doc(roomCode);
 
@@ -268,16 +283,19 @@ var FirebaseService = {
                 if (!doc.exists) throw new Error('Session not found');
 
                 var data = doc.data();
-                var totalTurns = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG.totalTurns) || 20;
+                var totalTurns =
+                    (newGameState && newGameState.totalTurns) ||
+                    (data.gameState && data.gameState.totalTurns) ||
+                    (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG.totalTurns) ||
+                    12;
+
                 if (data.currentTurn !== currentTurn) {
                     throw new Error('This round has already been resolved.');
                 }
 
-                // Write results to the turn sub-document
                 var turnRef = sessionRef.collection('turns').doc(String(currentTurn));
                 transaction.set(turnRef, { results: results }, { merge: true });
 
-                // Reset submissions
                 var resetSubmissions = {
                     sales: false,
                     production: false,
@@ -286,44 +304,103 @@ var FirebaseService = {
                 };
 
                 if (currentTurn >= totalTurns) {
-                    // Game over
                     transaction.update(sessionRef, {
                         gameState: newGameState,
                         submissions: resetSubmissions,
-                        status: 'completed'
+                        votes: {},
+                        lastRoundResults: results,
+                        status: 'completed',
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                } else if (openInvestmentVote) {
+                    // Hold turn in voting state until all 4 players cast their board vote
+                    transaction.update(sessionRef, {
+                        gameState: newGameState,
+                        submissions: resetSubmissions,
+                        votes: {},
+                        lastRoundResults: results,
+                        status: 'voting',
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
                     });
                 } else {
-                    // Advance turn
                     transaction.update(sessionRef, {
                         gameState: newGameState,
                         submissions: resetSubmissions,
+                        votes: {},
                         currentTurn: currentTurn + 1,
-                        lastRoundResults: results // Save results for players to see the summary screen
+                        lastRoundResults: results,
+                        status: 'playing',
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
                     });
                 }
             });
         });
     },
 
+    // Record a player's investment vote for the current voting cycle
+    submitInvestmentVote: function (roomCode, role, optionId, expectedTurn) {
+        var db = this.db;
+        var sessionRef = db.collection('sessions').doc(roomCode);
+
+        return db.runTransaction(function (transaction) {
+            return transaction.get(sessionRef).then(function (doc) {
+                if (!doc.exists) throw new Error('Session not found');
+                var data = doc.data();
+                if (data.status !== 'voting' || data.currentTurn !== expectedTurn) {
+                    throw new Error('Investment voting is not currently active for this round.');
+                }
+                var update = {};
+                update['votes.' + role] = optionId || 'skip';
+                update.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
+                transaction.update(sessionRef, update);
+            });
+        });
+    },
+
+    // Finalize the 4-player vote and advance to Round T+1
+    finalizeInvestmentVote: function (roomCode, nextGameState, expectedTurn) {
+        var db = this.db;
+        var sessionRef = db.collection('sessions').doc(roomCode);
+
+        return db.runTransaction(function (transaction) {
+            return transaction.get(sessionRef).then(function (doc) {
+                if (!doc.exists) throw new Error('Session not found');
+                var data = doc.data();
+                if (data.status !== 'voting' || data.currentTurn !== expectedTurn) {
+                    throw new Error('Investment vote has already been finalized.');
+                }
+
+                transaction.update(sessionRef, {
+                    gameState: nextGameState,
+                    currentTurn: expectedTurn + 1,
+                    status: 'playing',
+                    votes: {},
+                    submissions: { sales: false, production: false, purchasing: false, logistics: false },
+                    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                });
+            });
+        });
+    },
+
     // -------------------------------------------------------------------------
-    // CLASSROOM MODE / ADMIN METHODS
+    // CLASSROOM MODE / INSTRUCTOR ADMIN METHODS
     // -------------------------------------------------------------------------
 
-    // Create a class and pre-generate N teams
-    createClass: function (instructorName, numTeams) {
-        var self = this;
+    createClass: function (instructorName, numTeams, settings) {
         var db = this.db;
-        
-        return this.checkGameLimit(numTeams).then(function() {
+        var opts = settings || {};
+
+        return this.checkGameLimit(numTeams).then(function () {
             var classCode = generateRoomCode();
             var batch = db.batch();
             var initialState = createInitialGameState({
                 classCode: classCode,
-                demandScenarioSeed: classCode
+                demandScenarioSeed: classCode,
+                totalTurns: opts.totalTurns,
+                advisorMode: opts.advisorMode,
+                eventsEnabled: opts.eventsEnabled
             });
 
-            // We omit creating a root 'classes' document to avoid Firestore permission issues.
-            // The class is defined implicitly by the sessions sharing the same classCode.
             for (var i = 1; i <= numTeams; i++) {
                 var roomCode = generateRoomCode();
                 var sessionRef = db.collection('sessions').doc(roomCode);
@@ -331,13 +408,15 @@ var FirebaseService = {
                     roomCode: roomCode,
                     classCode: classCode,
                     teamName: 'Team ' + i,
+                    instructorName: instructorName,
                     demandScenarioSeed: classCode,
-                    status: 'waiting_for_instructor', // New status for synchronized start
+                    status: 'waiting_for_instructor',
                     currentTurn: 0,
                     createdAt: firebase.firestore.FieldValue.serverTimestamp(),
                     players: { sales: null, production: null, purchasing: null, logistics: null },
                     gameState: initialState,
-                    submissions: { sales: false, production: false, purchasing: false, logistics: false }
+                    submissions: { sales: false, production: false, purchasing: false, logistics: false },
+                    votes: {}
                 });
             }
 
@@ -347,8 +426,16 @@ var FirebaseService = {
         });
     },
 
-    // Subscribe to all teams within a class for the Admin Panel
-    subscribeToClass: function (classCode, callback) {
+    verifyClassExists: function (classCode) {
+        var code = String(classCode || '').trim().toUpperCase();
+        if (!code) return Promise.resolve(false);
+        return this.db.collection('sessions').where('classCode', '==', code).limit(1).get()
+            .then(function (snapshot) {
+                return !snapshot.empty;
+            });
+    },
+
+    subscribeToClass: function (classCode, callback, onError) {
         var query = this.db.collection('sessions').where('classCode', '==', classCode);
         return query.onSnapshot(function (snapshot) {
             var teams = [];
@@ -356,10 +443,12 @@ var FirebaseService = {
                 teams.push(doc.data());
             });
             callback(teams);
+        }, function (err) {
+            console.error('Class subscription error:', err);
+            if (typeof onError === 'function') onError(err);
         });
     },
 
-    // Start all teams in a class simultaneously and delete empty teams
     startClassGames: function (classCode) {
         var db = this.db;
         return db.collection('sessions').where('classCode', '==', classCode).get()
@@ -367,10 +456,9 @@ var FirebaseService = {
                 var batch = db.batch();
                 snapshot.forEach(function (doc) {
                     var data = doc.data();
-                    // Check if team is completely empty
-                    var p = data.players;
+                    var p = data.players || {};
                     var isEmpty = !p.sales && !p.production && !p.purchasing && !p.logistics;
-                    
+
                     if (isEmpty) {
                         batch.delete(doc.ref);
                     } else {
@@ -384,7 +472,30 @@ var FirebaseService = {
             });
     },
 
-    // Delete all sessions except the currently active class
+    setClassPaused: function (classCode, paused) {
+        var db = this.db;
+        var fromStatus = paused ? 'playing' : 'paused';
+        var toStatus = paused ? 'paused' : 'playing';
+
+        return db.collection('sessions').where('classCode', '==', classCode).get()
+            .then(function (snapshot) {
+                var batch = db.batch();
+                var updated = 0;
+                snapshot.forEach(function (doc) {
+                    var data = doc.data();
+                    if (data.status === fromStatus) {
+                        batch.update(doc.ref, {
+                            status: toStatus,
+                            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                        });
+                        updated++;
+                    }
+                });
+                if (updated === 0) return 0;
+                return batch.commit().then(function () { return updated; });
+            });
+    },
+
     cleanupOldSessions: function (currentClassCode) {
         var db = this.db;
         return db.collection('sessions').get()
@@ -400,7 +511,7 @@ var FirebaseService = {
                     }
                 });
                 if (count === 0) return 0;
-                return batch.commit().then(function() { return count; });
+                return batch.commit().then(function () { return count; });
             });
     }
 };

@@ -1,0 +1,545 @@
+rules_version = '2';
+
+// =============================================================================
+// Label & Co. Supply Chain Simulation — Cloud Firestore Security Rules
+// =============================================================================
+//
+// =============================================================================
+// Assumed Data Model
+// =============================================================================
+//
+// Collection: sessions
+// Document ID: {roomCode} — 6-character uppercase alphanumeric string (^[A-Z0-9]{6}$)
+// Fields:
+//   - roomCode: string (required, matches doc ID ^[A-Z0-9]{6}$, IMMUTABLE)
+//   - status: string (required, enum: 'lobby' | 'waiting_for_instructor' | 'playing' | 'paused' | 'voting' | 'completed')
+//   - currentTurn: int (required, 0..20; 0 on create; monotonic: unchanged or +1 on update)
+//   - createdAt: timestamp (required, == request.time on create, IMMUTABLE)
+//   - updatedAt: timestamp (optional, == request.time whenever modified)
+//   - instructorName: string (optional, 1..50 chars)
+//   - classCode: string (optional, ^[A-Z0-9]{6}$, IMMUTABLE)
+//   - teamName: string (optional, 1..40 chars)
+//   - demandScenarioSeed: string (optional, 1..64 chars, IMMUTABLE)
+//   - players: map (required, exact keys: sales, production, purchasing, logistics;
+//       each value is null or { name: string (1..30 chars) }; once claimed, a seat
+//       cannot be cleared or hijacked by a different name)
+//   - submissions: map (required, exact keys: sales, production, purchasing, logistics;
+//       each value is bool; all false on create and whenever turn advances/completes)
+//   - votes: map | null (optional, keys subset of sales, production, purchasing, logistics;
+//       each value is null or choice string 1..40 chars)
+//   - gameState: map (required, bounded simulation state with validated core structures:
+//       currentTurn, inventory, completedModules, financials, salesData, purchasing,
+//       logistics, history, crisisLog)
+//   - lastRoundResults: map | null (optional, bounded round summary payload)
+//
+// Subcollection: sessions/{roomCode}/turns
+// Document ID: {turnId} — string integer "1".."20" (^([1-9]|1[0-9]|20)$)
+// Fields (all optional, at least 1 required, append-only / immutable once written):
+//   - salesDecision: map (optional, paired with salesSubmittedAt)
+//   - salesSubmittedAt: timestamp (optional, == request.time when written)
+//   - productionDecision: map (optional, paired with productionSubmittedAt)
+//   - productionSubmittedAt: timestamp (optional, == request.time when written)
+//   - purchasingDecision: map (optional, paired with purchasingSubmittedAt)
+//   - purchasingSubmittedAt: timestamp (optional, == request.time when written)
+//   - logisticsDecision: map (optional, paired with logisticsSubmittedAt)
+//   - logisticsSubmittedAt: timestamp (optional, == request.time when written)
+//   - results: map (optional, validated round results matching turnId)
+//
+// All other collections and subcollections are DENIED by default.
+//
+// =============================================================================
+// Deployment Security Model & Production Hardening Guide
+// =============================================================================
+//
+// CURRENT CLASSROOM MODE (No Client Login):
+//   The web client currently connects directly with the Firebase Web SDK without
+//   Firebase Authentication so classroom students can join quickly by class code
+//   and display name. No PII (emails, phone numbers, accounts) is stored in
+//   Firestore. These rules enforce strict document ID formats, schema allowlists,
+//   CEL type checks, string/list/map size limits, field immutability, monotonic
+//   turn progression, valid status state transitions, seat-hijack protection,
+//   and append-only turn logs.
+//
+// HARDENING FOR UNTRUSTED / PUBLIC PRODUCTION ENVIRONMENTS:
+//   Before exposing this deployment broadly on the public internet, tighten
+//   authentication and instructor-only privileges using one of two approaches:
+//
+//   1. Firebase Authentication + Custom Claims (Recommended for Web SDK):
+//      - Enable Firebase Anonymous Auth for students (automatic on init) and
+//        issue a custom token with `{ admin: true }` from your verified server
+//        endpoint (e.g., /api/verify-instructor-pin) for instructors.
+//      - Require `isAuthenticated()` on all `read`, `create`, and `update` rules.
+//      - Lock instructor-only operations to `isAdmin()` (`request.auth.token.admin == true`):
+//          a) Session deletion (`cleanupOldSessions` & `startClassGames` empty-room pruning):
+//             change `allow delete` on `/sessions/{roomCode}` to `if isAdmin();`
+//          b) Pausing/resuming sessions (`status == 'paused'` transitions):
+//             require `isAdmin()` whenever `prevStatus == 'paused' || nextStatus == 'paused'`.
+//          c) Starting class games (`waiting_for_instructor` -> `playing`):
+//             require `isAdmin()` when `resource.data.status == 'waiting_for_instructor'
+//             && request.resource.data.status == 'playing'`.
+//          d) Creating classroom batches (`status == 'waiting_for_instructor'`):
+//             require `isAdmin()` on `create` when `'classCode' in request.resource.data`.
+//          e) Restrict `allow list` on `/sessions/{roomCode}` to `isAdmin()` or
+//             class-code-scoped authenticated queries, and move global session
+//             counting (`checkGameLimit`) to a Cloud Function or Admin API route.
+//
+//   2. Firebase Admin SDK Server Endpoints (Alternative for Admin Actions):
+//      - Move `createClass`, `startClassGames`, `cleanupOldSessions`, `checkGameLimit`,
+//        and pause/resume controls into authenticated Vercel/Cloud Functions endpoints
+//        using the Firebase Admin SDK (which bypasses client rules after verifying
+//        the signed instructor session token from `api/_adminAuth.js`).
+//      - Then set `allow delete: if false;` on `/sessions/{roomCode}` and disallow
+//        client-side `paused` and `waiting_for_instructor -> playing` transitions.
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // Helper Functions
+    // =========================================================================
+
+    // Authentication & RBAC helpers (ready for Firebase Auth + custom claims hardening)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && request.auth.token.admin == true;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             (isAuthenticated() && request.resource.data.uid == request.auth.uid);
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == resource.data.uid;
+    }
+
+    // Schema & field helpers
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+             (request.resource.data[field] is string &&
+              request.resource.data[field].size() >= minLen &&
+              request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // Document ID validators
+    function isValidRoomCode(code) {
+      return code is string && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidTurnId(turnId) {
+      return turnId is string && turnId.matches('^([1-9]|1[0-9]|20)$');
+    }
+
+    // Parent existence & lookup helpers for subcollections
+    function sessionExists(roomCode) {
+      return exists(/databases/$(database)/documents/sessions/$(roomCode));
+    }
+
+    function getSession(roomCode) {
+      return get(/databases/$(database)/documents/sessions/$(roomCode));
+    }
+
+    // =========================================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // =========================================================================
+
+    function isValidPlayerSlot(slot) {
+      return slot == null ||
+             (slot is map &&
+              slot.keys().hasAll(['name']) &&
+              slot.keys().hasOnly(['name']) &&
+              slot.name is string &&
+              slot.name.size() >= 1 &&
+              slot.name.size() <= 30);
+    }
+
+    function isValidPlayers(players) {
+      return players is map &&
+             players.keys().hasAll(['sales', 'production', 'purchasing', 'logistics']) &&
+             players.keys().hasOnly(['sales', 'production', 'purchasing', 'logistics']) &&
+             isValidPlayerSlot(players.sales) &&
+             isValidPlayerSlot(players.production) &&
+             isValidPlayerSlot(players.purchasing) &&
+             isValidPlayerSlot(players.logistics);
+    }
+
+    function arePlayersEmpty(players) {
+      return players.sales == null &&
+             players.production == null &&
+             players.purchasing == null &&
+             players.logistics == null;
+    }
+
+    function isValidRoleBoolMap(m) {
+      return m is map &&
+             m.keys().hasAll(['sales', 'production', 'purchasing', 'logistics']) &&
+             m.keys().hasOnly(['sales', 'production', 'purchasing', 'logistics']) &&
+             m.sales is bool &&
+             m.production is bool &&
+             m.purchasing is bool &&
+             m.logistics is bool;
+    }
+
+    function areAllSubmissionsFalse(subs) {
+      return subs.sales == false &&
+             subs.production == false &&
+             subs.purchasing == false &&
+             subs.logistics == false;
+    }
+
+    function isValidVoteChoice(votes, role) {
+      return !(role in votes) ||
+             votes[role] == null ||
+             (votes[role] is string &&
+              votes[role].size() >= 1 &&
+              votes[role].size() <= 40);
+    }
+
+    function isValidVotes(votes) {
+      return votes is map &&
+             votes.keys().hasOnly(['sales', 'production', 'purchasing', 'logistics']) &&
+             isValidVoteChoice(votes, 'sales') &&
+             isValidVoteChoice(votes, 'production') &&
+             isValidVoteChoice(votes, 'purchasing') &&
+             isValidVoteChoice(votes, 'logistics');
+    }
+
+    function isValidInventory(inv) {
+      return inv is map &&
+             inv.keys().hasAll(['boxes', 'labels', 'finishedProducts']) &&
+             inv.keys().hasOnly(['boxes', 'labels', 'finishedProducts']) &&
+             inv.boxes is number && inv.boxes >= 0 &&
+             inv.labels is number && inv.labels >= 0 &&
+             inv.finishedProducts is number && inv.finishedProducts >= 0;
+    }
+
+    function isValidFinancials(fin) {
+      return fin is map &&
+             fin.size() <= 10 &&
+             fin.keys().hasAll(['netWorth', 'revenueHistory', 'costHistory', 'netWorthHistory']) &&
+             fin.netWorth is number &&
+             isValidList(fin.revenueHistory, 25) &&
+             isValidList(fin.costHistory, 25) &&
+             isValidList(fin.netWorthHistory, 25);
+    }
+
+    function isValidGameState(gs) {
+      return gs is map &&
+             gs.size() <= 40 &&
+             gs.keys().hasAll([
+               'currentTurn', 'inventory', 'completedModules', 'financials',
+               'salesData', 'purchasing', 'logistics', 'history', 'crisisLog'
+             ]) &&
+             gs.currentTurn is int && gs.currentTurn >= 1 && gs.currentTurn <= 20 &&
+             (!('totalTurns' in gs) || (gs.totalTurns is int && gs.totalTurns >= 1 && gs.totalTurns <= 20)) &&
+             (!('classCode' in gs) || gs.classCode == null || isValidRoomCode(gs.classCode)) &&
+             (!('demandScenarioSeed' in gs) || gs.demandScenarioSeed == null ||
+               (gs.demandScenarioSeed is string && gs.demandScenarioSeed.size() >= 1 && gs.demandScenarioSeed.size() <= 64)) &&
+             isValidInventory(gs.inventory) &&
+             isValidRoleBoolMap(gs.completedModules) &&
+             isValidFinancials(gs.financials) &&
+             gs.salesData is map && gs.salesData.size() <= 20 &&
+             gs.purchasing is map && gs.purchasing.size() <= 20 &&
+             (!('pendingOrders' in gs.purchasing) || isValidList(gs.purchasing.pendingOrders, 60)) &&
+             gs.logistics is map && gs.logistics.size() <= 15 &&
+             (!('ownedFleet' in gs.logistics) || isValidList(gs.logistics.ownedFleet, 30)) &&
+             isValidList(gs.history, 25) &&
+             isValidList(gs.crisisLog, 50) &&
+             (!('demandScenarioHistory' in gs) || isValidList(gs.demandScenarioHistory, 25)) &&
+             (!('activeDemands' in gs) || (gs.activeDemands is map && gs.activeDemands.size() <= 30)) &&
+             (!('currentForecastMethod' in gs) || gs.currentForecastMethod == null ||
+               (gs.currentForecastMethod is string && gs.currentForecastMethod.size() <= 40)) &&
+             (!('nextForecastMethod' in gs) || gs.nextForecastMethod == null ||
+               (gs.nextForecastMethod is string && gs.nextForecastMethod.size() <= 40));
+    }
+
+    function isValidRoundResults(res) {
+      return res is map &&
+             res.keys().hasAll(['turn', 'sales', 'production', 'purchasing', 'logistics', 'financials', 'alerts']) &&
+             res.keys().hasOnly(['turn', 'sales', 'production', 'purchasing', 'logistics', 'financials', 'activeEvent', 'alerts']) &&
+             res.turn is int && res.turn >= 1 && res.turn <= 20 &&
+             res.sales is map && res.sales.size() <= 20 &&
+             res.production is map && res.production.size() <= 20 &&
+             res.purchasing is map && res.purchasing.size() <= 20 &&
+             res.logistics is map && res.logistics.size() <= 15 &&
+             res.financials is map && res.financials.size() <= 25 &&
+             (!('activeEvent' in res) || res.activeEvent == null || (res.activeEvent is map && res.activeEvent.size() <= 15)) &&
+             isValidList(res.alerts, 20);
+    }
+
+    function isValidSession(data, roomCode) {
+      return data is map &&
+             hasRequiredFields([
+               'roomCode', 'status', 'currentTurn', 'createdAt',
+               'players', 'submissions', 'gameState'
+             ]) &&
+             hasOnlyAllowedFields([
+               'roomCode', 'status', 'currentTurn', 'createdAt', 'updatedAt',
+               'instructorName', 'classCode', 'teamName', 'demandScenarioSeed',
+               'players', 'submissions', 'votes', 'gameState', 'lastRoundResults'
+             ]) &&
+             isValidRoomCode(roomCode) &&
+             data.roomCode == roomCode &&
+             data.status in ['lobby', 'waiting_for_instructor', 'playing', 'paused', 'voting', 'completed'] &&
+             data.currentTurn is int && data.currentTurn >= 0 && data.currentTurn <= 20 &&
+             data.createdAt is timestamp &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+             isValidOptionalString('instructorName', 1, 50) &&
+             (!('classCode' in data) || isValidRoomCode(data.classCode)) &&
+             isValidOptionalString('teamName', 1, 40) &&
+             isValidOptionalString('demandScenarioSeed', 1, 64) &&
+             isValidPlayers(data.players) &&
+             isValidRoleBoolMap(data.submissions) &&
+             (!('votes' in data) || data.votes == null || isValidVotes(data.votes)) &&
+             isValidGameState(data.gameState) &&
+             (!('lastRoundResults' in data) || data.lastRoundResults == null || isValidRoundResults(data.lastRoundResults));
+    }
+
+    // Session state-transition & update integrity validators
+    function isValidPlayerSlotUpdate(prevSlot, nextSlot) {
+      return prevSlot == null ||
+             (nextSlot != null && nextSlot.name.lower() == prevSlot.name.lower());
+    }
+
+    function isValidPlayersUpdate(prevPlayers, nextPlayers) {
+      return isAdmin() ||
+             (isValidPlayerSlotUpdate(prevPlayers.sales, nextPlayers.sales) &&
+              isValidPlayerSlotUpdate(prevPlayers.production, nextPlayers.production) &&
+              isValidPlayerSlotUpdate(prevPlayers.purchasing, nextPlayers.purchasing) &&
+              isValidPlayerSlotUpdate(prevPlayers.logistics, nextPlayers.logistics));
+    }
+
+    function areSubmissionsMonotonic(prevSubs, nextSubs) {
+      return (!prevSubs.sales || nextSubs.sales) &&
+             (!prevSubs.production || nextSubs.production) &&
+             (!prevSubs.purchasing || nextSubs.purchasing) &&
+             (!prevSubs.logistics || nextSubs.logistics);
+    }
+
+    function isValidStatusAndTurnTransition(prevStatus, nextStatus, prevTurn, nextTurn) {
+      return prevStatus != 'completed' &&
+             (nextTurn == prevTurn || nextTurn == prevTurn + 1) &&
+             nextTurn >= 0 && nextTurn <= 20 &&
+             (
+               // Stay in same pre-game or active state without changing turn
+               (prevStatus == nextStatus && nextTurn == prevTurn) ||
+               // Launch independent room from lobby (turn 0 -> 1)
+               (prevStatus == 'lobby' && nextStatus == 'playing' && prevTurn == 0 && nextTurn == 1) ||
+               // Launch classroom team from instructor waiting room (turn 0 -> 1)
+               // HARDENING: gate with `&& isAdmin()` when Firebase Auth custom claims are enabled
+               (prevStatus == 'waiting_for_instructor' && nextStatus == 'playing' && prevTurn == 0 && nextTurn == 1) ||
+               // Advance active round (turn N -> N+1)
+               (prevStatus == 'playing' && nextStatus == 'playing' && prevTurn >= 1 && nextTurn == prevTurn + 1) ||
+               // Pause / resume controls
+               // HARDENING: gate with `&& isAdmin()` when Firebase Auth custom claims are enabled
+               (prevStatus in ['playing', 'voting'] && nextStatus == 'paused' && nextTurn == prevTurn) ||
+               (prevStatus == 'paused' && nextStatus in ['playing', 'voting'] && nextTurn == prevTurn) ||
+               // Investment board vote lifecycle
+               (prevStatus == 'playing' && nextStatus == 'voting' && prevTurn >= 1 && nextTurn == prevTurn) ||
+               (prevStatus == 'voting' && nextStatus == 'playing' && prevTurn >= 1 && (nextTurn == prevTurn || nextTurn == prevTurn + 1)) ||
+               // Final round completion
+               (prevStatus in ['playing', 'voting'] && nextStatus == 'completed' && prevTurn >= 1 && nextTurn == prevTurn)
+             );
+    }
+
+    function isValidSessionCreate(data, roomCode) {
+      return isValidSession(data, roomCode) &&
+             data.status in ['lobby', 'waiting_for_instructor'] &&
+             data.currentTurn == 0 &&
+             data.createdAt == request.time &&
+             !('updatedAt' in data) &&
+             !('lastRoundResults' in data) &&
+             (!('votes' in data) || (data.votes is map && data.votes.size() == 0)) &&
+             arePlayersEmpty(data.players) &&
+             areAllSubmissionsFalse(data.submissions);
+    }
+
+    function isValidSessionUpdate(prevData, nextData, roomCode) {
+      let affected = nextData.diff(prevData).affectedKeys();
+      return isValidSession(nextData, roomCode) &&
+             areImmutableFieldsUnchanged(['roomCode', 'classCode', 'demandScenarioSeed', 'createdAt']) &&
+             (!affected.hasAny(['updatedAt']) || nextData.updatedAt == request.time) &&
+             (!affected.hasAny(['players']) ||
+               (prevData.status in ['lobby', 'waiting_for_instructor', 'playing', 'paused', 'voting'] &&
+                isValidPlayersUpdate(prevData.players, nextData.players))) &&
+             isValidStatusAndTurnTransition(prevData.status, nextData.status, prevData.currentTurn, nextData.currentTurn) &&
+             (
+               (nextData.currentTurn > prevData.currentTurn || nextData.status == 'completed')
+                 ? areAllSubmissionsFalse(nextData.submissions)
+                 : (nextData.status == 'voting' || areSubmissionsMonotonic(prevData.submissions, nextData.submissions))
+             );
+    }
+
+    // Turn subcollection domain validators
+    function isValidSalesDecision(d) {
+      return d is map &&
+             d.size() <= 10 &&
+             (!('forecast' in d) || (d.forecast is number && d.forecast >= 0)) &&
+             (!('forecastMethod' in d) || d.forecastMethod == null || (d.forecastMethod is string && d.forecastMethod.size() <= 40)) &&
+             (!('targetTurn' in d) || (d.targetTurn is int && d.targetTurn >= 1 && d.targetTurn <= 21));
+    }
+
+    function isValidProductionDecision(d) {
+      return d is map && d.size() <= 20;
+    }
+
+    function isValidPurchasingDecision(d) {
+      return d is map &&
+             d.size() <= 15 &&
+             (!('pendingOrders' in d) || isValidList(d.pendingOrders, 60)) &&
+             (!('arrivedOrders' in d) || isValidList(d.arrivedOrders, 60));
+    }
+
+    function isValidLogisticsDecision(d) {
+      return d is map &&
+             d.size() <= 15 &&
+             (!('fleet' in d) || isValidList(d.fleet, 30));
+    }
+
+    function isValidRoleDecisionPair(data, decisionKey, tsKey) {
+      return (decisionKey in data) == (tsKey in data) &&
+             (!(tsKey in data) || data[tsKey] is timestamp);
+    }
+
+    function isValidTurn(data, turnId) {
+      return data is map &&
+             data.size() >= 1 &&
+             hasOnlyAllowedFields([
+               'salesDecision', 'salesSubmittedAt',
+               'productionDecision', 'productionSubmittedAt',
+               'purchasingDecision', 'purchasingSubmittedAt',
+               'logisticsDecision', 'logisticsSubmittedAt',
+               'results'
+             ]) &&
+             isValidRoleDecisionPair(data, 'salesDecision', 'salesSubmittedAt') &&
+             isValidRoleDecisionPair(data, 'productionDecision', 'productionSubmittedAt') &&
+             isValidRoleDecisionPair(data, 'purchasingDecision', 'purchasingSubmittedAt') &&
+             isValidRoleDecisionPair(data, 'logisticsDecision', 'logisticsSubmittedAt') &&
+             (!('salesDecision' in data) || isValidSalesDecision(data.salesDecision)) &&
+             (!('productionDecision' in data) || isValidProductionDecision(data.productionDecision)) &&
+             (!('purchasingDecision' in data) || isValidPurchasingDecision(data.purchasingDecision)) &&
+             (!('logisticsDecision' in data) || isValidLogisticsDecision(data.logisticsDecision)) &&
+             (!('results' in data) || (isValidRoundResults(data.results) && string(data.results.turn) == turnId));
+    }
+
+    function isValidNewTurnTimestamp(prevData, nextData, tsKey) {
+      return !(tsKey in nextData) ||
+             (tsKey in prevData) ||
+             nextData[tsKey] == request.time;
+    }
+
+    function isAppendOnlyTurnField(prevData, nextData, field) {
+      return !(field in prevData) ||
+             (field in nextData && nextData[field] == prevData[field]);
+    }
+
+    function isActiveTurnSession(sessionDoc, turnId) {
+      return sessionDoc.data.status in ['playing', 'voting'] &&
+             string(sessionDoc.data.currentTurn) == turnId;
+    }
+
+    function isActiveTurnWriteAllowed(roomCode, turnId) {
+      return isValidRoomCode(roomCode) &&
+             isValidTurnId(turnId) &&
+             sessionExists(roomCode) &&
+             isActiveTurnSession(getSession(roomCode), turnId);
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    match /sessions/{roomCode} {
+      // Single-room reads validate the 6-char roomCode format.
+      allow get: if isValidRoomCode(roomCode);
+
+      // Collection queries support class lobby (`where('classCode', '==', ...)`)
+      // and current client-side `checkGameLimit` / `cleanupOldSessions`.
+      // HARDENING: require `isAuthenticated()` or move global queries to Admin SDK.
+      allow list: if true;
+
+      // Both create and update invoke the shared `isValidSession` domain validator.
+      allow create: if isValidSessionCreate(request.resource.data, roomCode);
+
+      allow update: if isValidSessionUpdate(resource.data, request.resource.data, roomCode);
+
+      // Required by current client-side `startClassGames` (prunes empty rooms)
+      // and `cleanupOldSessions` (removes old sessions).
+      // HARDENING: replace with `allow delete: if isAdmin();` once Firebase Auth
+      // custom claims (`request.auth.token.admin == true`) are enabled, or set
+      // `allow delete: if false;` after moving cleanup to a Firebase Admin SDK endpoint.
+      allow delete: if isValidRoomCode(roomCode);
+
+      match /turns/{turnId} {
+        // Only allow single-document reads for turns belonging to an existing session.
+        allow get: if isValidRoomCode(roomCode) &&
+                      isValidTurnId(turnId) &&
+                      sessionExists(roomCode);
+
+        // App only fetches the active turn doc directly; deny bulk turn scraping.
+        allow list: if isAdmin();
+
+        // Create turn record on first role submission of the active round.
+        allow create: if isActiveTurnWriteAllowed(roomCode, turnId) &&
+                         isValidTurn(request.resource.data, turnId) &&
+                         (!('salesSubmittedAt' in request.resource.data) || request.resource.data.salesSubmittedAt == request.time) &&
+                         (!('productionSubmittedAt' in request.resource.data) || request.resource.data.productionSubmittedAt == request.time) &&
+                         (!('purchasingSubmittedAt' in request.resource.data) || request.resource.data.purchasingSubmittedAt == request.time) &&
+                         (!('logisticsSubmittedAt' in request.resource.data) || request.resource.data.logisticsSubmittedAt == request.time);
+
+        // Append subsequent role decisions or round results without altering prior fields.
+        allow update: if isActiveTurnWriteAllowed(roomCode, turnId) &&
+                         isValidTurn(request.resource.data, turnId) &&
+                         isAppendOnlyTurnField(resource.data, request.resource.data, 'salesDecision') &&
+                         isAppendOnlyTurnField(resource.data, request.resource.data, 'salesSubmittedAt') &&
+                         isAppendOnlyTurnField(resource.data, request.resource.data, 'productionDecision') &&
+                         isAppendOnlyTurnField(resource.data, request.resource.data, 'productionSubmittedAt') &&
+                         isAppendOnlyTurnField(resource.data, request.resource.data, 'purchasingDecision') &&
+                         isAppendOnlyTurnField(resource.data, request.resource.data, 'purchasingSubmittedAt') &&
+                         isAppendOnlyTurnField(resource.data, request.resource.data, 'logisticsDecision') &&
+                         isAppendOnlyTurnField(resource.data, request.resource.data, 'logisticsSubmittedAt') &&
+                         isAppendOnlyTurnField(resource.data, request.resource.data, 'results') &&
+                         isValidNewTurnTimestamp(resource.data, request.resource.data, 'salesSubmittedAt') &&
+                         isValidNewTurnTimestamp(resource.data, request.resource.data, 'productionSubmittedAt') &&
+                         isValidNewTurnTimestamp(resource.data, request.resource.data, 'purchasingSubmittedAt') &&
+                         isValidNewTurnTimestamp(resource.data, request.resource.data, 'logisticsSubmittedAt');
+
+        // Turn decision history is immutable and never deleted by clients.
+        // HARDENING: keep `false` (or `isAdmin()` if server-side cascading cleanup runs via Web SDK).
+        allow delete: if false;
+      }
+    }
+
+    // =========================================================================
+    // Default Deny — Block All Unspecified Collections and Paths
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

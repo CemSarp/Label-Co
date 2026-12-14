@@ -1,57 +1,144 @@
-# 🏭 Label & Co. — Supply Chain Simulation Game
+# Label & Co. — Supply Chain Simulation Game
 
-A **6-round supply chain simulation** built for Industrial Engineering students. Players manage 4 independent supply chain roles — Sales, Production, Purchasing, and Logistics — each with its own decision-making, formulas, and KPI tracking.
+**An interactive supply chain strategy game built for Industrial Engineering courses and live classroom tournaments.**
 
----
+Players take charge of a cardboard-box and adhesive-label manufacturer, steering company net worth from a starting capital of **₺100,000** across four tightly coupled departments — **Sales**, **Production**, **Purchasing**, and **Logistics** — across selectable **8, 12 (default), or 20-round** campaigns, either solo or in synchronized 4-player classroom teams.
 
-## 🎯 What This Project Does
-
-Students play as supply chain managers, making round-by-round decisions across 4 modules:
-
-| Module | Role | Key Decisions | Primary KPI |
-|--------|------|---------------|-------------|
-| 📊 **Sales** | Demand Forecaster | Forecast demand, choose method, make strategic decisions | Forecast Accuracy |
-| 🏭 **Production** | Production Planner | Set MPS, invest in capacity, review MRP | Efficiency Index |
-| 🛒 **Purchasing** | Procurement Manager | Select suppliers, order materials, manage budget | Cost & Shortages |
-| 🚚 **Logistics** | Route Planner | Select customers, optimize routes, manage capacity | Route Efficiency |
-
-Modules are connected through a **one-round planning lag**. The current round uses the forecast and production goal that were already locked in, while Sales, Production, and Purchasing prepare the next round.
+![Label & Co. Mode Selection](docs/screenshots/01-mode-select.png)
 
 ---
 
-## 🚀 How to Run
+## Why This Simulation Exists
 
-### Method 1: Python HTTP Server (Recommended)
-```bash
-cd graduating-project-simulation-main
-python -m http.server 8000
-# Open browser: http://localhost:8000
+In real supply chains, no department operates in isolation. A small forecasting error in Sales triggers overproduction on the factory floor, overflows the raw-material warehouse, or strands delivery trucks without finished stock — a dynamic known in Industrial Engineering as the **Bullwhip Effect**.
+
+**Label & Co.** turns core Industrial Engineering coursework into a playable campaign where every decision ripples downstream:
+
+- **Demand Forecasting & Planning Discipline**: Moving Average & Exponential Smoothing with tunable parameters (`N`, `α`) against a stochastic growth trend — plus a **5%-tolerance forecast planning variance fee (`₺2/unit`)** so accurate forecasting directly protects margins.
+- **Master Production Scheduling & MRP**: Balancing capacity investments, conversion costs, scrap rates, finished-goods holding costs, and **₺16,000/round fixed plant & fleet overhead**.
+- **Procurement & EOQ**: Weighing unit prices, quantity discount tiers, 10% same-supplier bundling, setup fees, warehouse capacity limits, and multi-round supplier lead times.
+- **Vehicle Routing Problem (VRP)**: Deploying a mixed fleet across 20 Turkish cities matched to pre-realized market demand, with Clarke-Wright savings suggestions, cruise-speed fuel trade-offs, and a 40-hour route clock limit.
+- **Guided vs. Challenge Modes**: Toggle between **Guided** (built-in EOQ & Clarke-Wright advisors for teaching) and **Challenge** (advisors hidden for graded exams and competitions).
+- **Foreshadowed Market Events**: Deterministic Market Bulletins announce upcoming shocks one round in advance (*Peak Season Surge*, *Port Congestion*, *Kraft Paper Spike*, *Fuel Surcharge*, *Eco-Packaging Boom*, or *Freight Rebate*) so observant teams can hedge with safety stock or capacity.
+- **Synchronized 4-Player Board Votes**: Every 4 rounds (after Rounds 4, 8, 12, and 16), teammates cast live majority ballots on ₺25,000 company-wide investments (*Market Research*, *Factory Modernization*, *Supplier Partnership*, or *Fleet Upgrade*).
+- **Fair Classroom Tournaments & Secure Admin Dashboard**: Instructors launch up to 40 competing teams sharing a **deterministic demand & event seed**, monitor live round-by-round progress and sortable leaderboards (Net Worth, Composite Score, Service Level, Round), pause/resume the entire class, inspect individual teams, and export CSV grade sheets behind a rate-limited, HMAC-signed admin session.
+
+---
+
+## Inside the Game
+
+### Operations Command Board
+Track campaign progress across 8, 12, or 20 rounds, read 1-round-ahead **Market Bulletins**, monitor parallel Purchasing & Logistics handoffs, check company net worth, and open the collapsible telemetry sidebar at any time.
+
+![Operations Command Board](docs/screenshots/02-operations-board.png)
+
+### 01 · Sales & Forecasting
+Analyze the last 5 realized rounds alongside the locked current forecast, tune Moving Average or Exponential Smoothing parameters, and pick a Market Strategy (*No Strategy*, *Discount*, or *Premium*) that takes effect next round.
+
+![Sales & Forecasting Workbench](docs/screenshots/03-sales-forecasting.png)
+
+### 02 · Production & MRP
+Review the automatic execution of last round's saved production goal, lock the Master Production Schedule (MPS) for Round `T+1`, inspect net raw-material requirements (MRP), and optionally invest in permanent plant capacity.
+
+![Production & MRP Floor](docs/screenshots/04-production-mrp.png)
+
+### 03 · Purchasing & EOQ
+Source boxes and labels from three suppliers with distinct prices, lead times (`1–3 rounds`), and volume discount tiers. Use the built-in EOQ advisor, monitor Round `T+1` material coverage, and expand warehouse capacity when needed.
+
+![Purchasing & EOQ Desk](docs/screenshots/05-purchasing-eoq.png)
+
+### 04 · Logistics & Anatolian Dispatch Map
+Select trucks from your garage to generate a Clarke-Wright route across 20 Turkish cities, customize stops directly on the interactive Anatolian map, tune vehicle cruise speed against the 40-hour route limit, and purchase additional trucks permanently.
+
+![Logistics & Anatolian Dispatch Map](docs/screenshots/06-logistics-map.png)
+
+### End-of-Round Financial Closing
+Once all four departments submit, the round resolves hidden market demand, realized sales, crisis events, and a fully reconciling profit-and-loss ledger.
+
+![Round 1 Financial Summary](docs/screenshots/07-round-summary.png)
+
+---
+
+## How the One-Round Planning Lag Works
+
+Every round follows a realistic **parallel-downstream handoff** (`Sales → Production → Purchasing & Logistics in parallel`) so downstream teams plan against committed upstream decisions without forcing Logistics to wait on Purchasing:
+
+```text
+Round T (Active)                         Round T + 1 (Planned)
+────────────────────────────────────     ────────────────────────────────────
+Sales      → Resolves locked forecast  → Submits Round T+1 forecast & strategy
+Production → Executes saved Round T    → Locks Round T+1 MPS & MRP targets
+             production goal
+Purchasing → Holds raw stock &         → Orders boxes/labels against Round T+1
+  (parallel) receives arriving orders    MPS (respecting 1–3 round lead times)
+Logistics  → Dispatches fleet against  → Optional truck purchases join fleet
+  (parallel) pre-realized Round T city   permanently
+             demand
 ```
 
-### Method 2: VS Code Live Server
-1. Open the project folder in VS Code
-2. Right-click `index.html`
-3. Select "Open with Live Server"
+---
 
-### Method 3: Any Static Server (Node.js)
-```bash
-npx serve .
-```
+## Core Economic Parameters & Formulas
 
-> **Note:** Due to Babel's in-browser transpilation with multiple script files, opening `index.html` directly via `file://` may not work. Use a local HTTP server.
+All simulation parameters live in [`js/config/gameConfig.js`](js/config/gameConfig.js) and are executed by the pure [`SimulationEngine`](js/engine/simulationEngine.js):
+
+| Area | Rule / Formula | Default Value |
+|---|---|---|
+| **Campaign** | Starting net worth / Selectable length | `₺100,000` / `12 rounds` (`8` / `12` / `20` presets) |
+| **Fixed Overhead** | Plant lease, crew salaries & fleet insurance | `₺16,000 / round` |
+| **Opening Baseline** | Round 1 locked forecast & initial stock | `1,800` units / `2,000` finished (`1,200` boxes, `1,200` labels) |
+| **Sales Demand** | Linear regression trend + `+0.5%` growth × `±14%` noise × strategy & event multipliers | Base price `₺59/unit`; pre-realized into city orders each round |
+| **Forecast Discipline** | `max(0, 1 − \|Actual − Forecast\| / Actual)` + variance fee above `5%` error | `₺2/unit` above `5%` tolerance |
+| **Production** | Base capacity `1,400` units, `2%` baseline scrap, `₺12/unit` conversion | Finished holding `₺2.20/unit/round` |
+| **Purchasing** | `₺1,000` setup fee/order, `10%` same-supplier bundle discount | Raw holding `₺1.00` box / `₺0.80` label; warehouse `4,000` cap (`₺5/unit` overflow) |
+| **Logistics** | `Cost = Base + Distance × Rate × (1 + (Speed − 70) / 100) × EventMultiplier` | Small (`600` cap, `4` stops, `₺1,000 + ₺2.5/km`), Big (`1,200` cap, `8` stops, `₺2,500 + ₺5.0/km`), `40h` max route, `₺10/unit` lost-sales penalty |
+| **Strategic Votes** | Offered after Rounds `4`, `8`, `12`, `16` (`₺25,000`, lasts `4` rounds) | Market Research (`−5%` noise), Factory Modernization (`+200` cap, `−1%` scrap), Supplier Partnership (`−15%` price, `−1` lead time), Fleet Upgrade (`−20%` route cost) |
+| **Executive Grading** | Round-scaled composite score (`0–100`, `A–F`) | 45% Net Worth growth + 25% Forecast Accuracy + 20% Service Level + 10% Fleet Efficiency |
+
+### Random Disruptions (Crises)
+- **Production (20% chance when producing)**: *Label Printing Failure* (`+50%` conversion cost), *Software Crash* (`10%` scrap), *Box Folding Failure* (`20%` scrap), *Double Machine Failure* (run cancelled).
+- **Purchasing (10% chance when ordering)**: *Supplier Strike* (`+50%` order cost), *Logistics Delay* (`+₺500` expedited fee), *Quality Control Failure* (`20%` of ordered units rejected).
 
 ---
 
-## 🚢 Vercel Deployment
+## Quick Start (Local)
 
-This project is deployable as a static Vercel site with two small serverless API endpoints:
-
-- `/api/runtime-config` reads Firebase web configuration from Vercel environment variables.
-- `/api/verify-instructor-pin` verifies the instructor PIN server-side.
-
-Set these environment variables in Vercel before deploying:
+The frontend uses a **zero-build architecture** (React 18, Tailwind CSS, and Babel Standalone loaded in the browser), so you can launch solo play immediately with any static HTTP server:
 
 ```bash
+git clone https://github.com/alimuratgultekin/graduating-project-simulation.git
+cd graduating-project-simulation
+python3 -m http.server 8000
+```
+
+Then open [http://localhost:8000](http://localhost:8000) in your browser.
+
+> **Note:** Opening `index.html` directly via `file://` blocks Babel's XHR script loading. Always serve over `http://localhost`.
+
+### Running the Automated Test Suite
+
+The simulation engine, purchasing calculator, logistics router, multiplayer merge guards, and instructor PIN serverless handler are covered by Node.js unit and integration tests with zero external test-runner dependencies:
+
+```bash
+node tests/workflow-planning.test.js
+```
+
+---
+
+## Multiplayer & Vercel Deployment
+
+Solo mode runs completely client-side. To enable **4-Player Rooms**, **Classroom Tournaments**, and the **Instructor Admin Panel**, deploy to Vercel (or run `vercel dev`) with Firebase Firestore and an instructor PIN.
+
+### Serverless Endpoints & Admin Security
+- `GET /api/runtime-config` — Serves public Firebase web configuration from environment variables (`Cache-Control: no-store`).
+- `POST /api/verify-instructor-pin` — Rate-limited (`5` failed attempts per `15 min` per IP → `429 Retry-After`) constant-time `crypto.timingSafeEqual` PIN check that issues a **4-hour HMAC-SHA256 signed admin session token**.
+- `GET / POST /api/verify-admin-session` — Server-side session token verification called on mount by `AdminPanelScreen` before exposing instructor controls.
+- `firestore.rules` — Schema-validated, default-deny Firestore security rules enforcing room-code formats, monotonic round progression, seat-hijack protection, append-only turn logs, and pause/vote state transitions.
+
+### Required Environment Variables
+Copy `.env.example` or configure these variables in your Vercel project settings:
+
+```env
 FIREBASE_API_KEY=
 FIREBASE_AUTH_DOMAIN=
 FIREBASE_PROJECT_ID=
@@ -59,232 +146,89 @@ FIREBASE_STORAGE_BUCKET=
 FIREBASE_MESSAGING_SENDER_ID=
 FIREBASE_APP_ID=
 ADMIN_PIN=
+ADMIN_SESSION_SECRET=   # Optional dedicated HMAC signing secret (falls back to derived key from ADMIN_PIN)
 ```
 
-Local Vercel testing:
-
 ```bash
+# Local full-stack testing with API routes
 npm install -g vercel
 vercel link
 vercel env pull .env.local
 vercel dev
-```
 
-Production deploy:
-
-```bash
+# Production deploy
 vercel --prod
 ```
 
-### Security Notes
-
-- Do not commit `.env`, `.env.local`, or Vercel project files containing real environment values.
-- The instructor PIN is no longer stored in frontend source. Configure it only as `ADMIN_PIN` in Vercel.
-- Firebase web API keys are not private credentials, but they should not be hardcoded in the repository. The deployed browser still receives the Firebase web config at runtime because direct Firestore access requires it.
-- Firestore security rules remain the real protection for database reads/writes. Restrict writes to the expected `sessions` shape and lock down any admin-only operations in your Firebase project.
-
 ---
 
-## 📁 Project Structure
+## Project Architecture
 
-```
-graduating-project-simulation-main/
-│
-├── index.html                          # Entry point — loads all scripts
-├── app.js                              # Main App orchestrator (state + routing)
-│
+Core domain logic is separated from React UI components into pure, unit-testable modules:
+
+```text
+graduating-project-simulation/
+├── index.html                          # Entry point, fonts, design tokens & script loader
+├── app.js                              # Thin React shell, routing, pause/vote overlays & Firestore listener
+├── firestore.rules                     # Production-grade Firestore schema & state-machine security rules
+├── vercel.json                         # Security & cache headers
+├── api/
+│   ├── _adminAuth.js                   # HMAC-SHA256 admin token signing/verification & JSON body helper
+│   ├── runtime-config.js               # GET Firebase web config from env
+│   ├── verify-instructor-pin.js        # POST rate-limited constant-time PIN check -> signed token
+│   └── verify-admin-session.js         # GET/POST server-side admin token validation
 ├── js/
 │   ├── config/
-│   │   └── gameConfig.js               # All constants, configs, initial state
-│   │
+│   │   ├── gameConfig.js               # Central economic rules, market events, suppliers, cities, state factory
+│   │   └── firebaseConfig.js           # Runtime Firebase loader & role definitions
+│   ├── engine/
+│   │   └── simulationEngine.js         # Pure turn execution, events, P/L closing & majority vote resolver
+│   ├── firebase/
+│   │   └── firebaseService.js          # Transactional Firestore sync, parallel handoffs, pause & vote sync
 │   ├── shared/
-│   │   ├── helpers.js                  # Forecasting & utility functions
-│   │   └── HomeScreen.js               # Home navigation screen
-│   │
+│   │   ├── helpers.js                  # Forecasting math, seeded PRNG, composite grading & roll-forward
+│   │   ├── Icons.js                    # Unified Lucide-style SVG icon set & BrandMark
+│   │   ├── ModeSelectScreen.js         # Game landing, solo campaign presets & mode launcher
+│   │   ├── HomeScreen.js               # Operations Command Board, Market Bulletins & round track
+│   │   ├── InfoSidebar.js              # Collapsible charcoal telemetry drawer (8 panels)
+│   │   ├── ModuleHeader.js             # Shared workbench header
+│   │   ├── RoleInfoPanel.js            # Collapsible role brief
+│   │   ├── RoundSummaryScreen.js       # Unified end-of-round financial closing
+│   │   └── InvestmentVoteScreen.js     # Solo & live 4-player synchronized board vote every 4 rounds
+│   ├── screens/
+│   │   ├── LobbyScreen.js              # Classroom creation/reconnect, room join & signed admin access
+│   │   ├── ClassLobbyScreen.js         # Student team picker
+│   │   ├── WaitingRoomScreen.js        # 4-seat pre-game roster
+│   │   ├── WaitingForPlayersScreen.js  # Synchronized round submission view
+│   │   └── AdminPanelScreen.js         # Server-verified leaderboard, inspector, pause/resume & CSV export
 │   ├── sales/
-│   │   ├── SalesScreen.js              # Sales forecasting interface
-│   │   └── SalesResultsScreen.js       # Forecast accuracy results
-│   │
+│   │   └── SalesScreen.js              # Demand trajectory chart, advisor & strategy desk
 │   ├── production/
-│   │   ├── ProductionScreen.js         # MPS/MRP planning interface
-│   │   ├── ResultsScreen.js            # Production round results
-│   │   └── FinalSummary.js             # End-of-simulation summary
-│   │
+│   │   ├── ProductionScreen.js         # MPS/MRP workbench & capacity expansion
+│   │   └── FinalSummary.js             # Campaign executive debrief, composite score & stamped grade
 │   ├── purchasing/
-│   │   ├── PurchasingScreen.js         # Supplier ordering interface
-│   │   └── PurchasingResultsScreen.js  # Order results display
-│   │
+│   │   ├── purchasingCalculator.js     # Pure pricing, event/partnership terms, EOQ & coverage
+│   │   └── PurchasingScreen.js         # Supplier ordering, shipments & warehouse upgrades
 │   └── logistics/
-│       ├── TurkeyMap.js                # SVG route map component
-│       └── LogisticsScreen.js          # Route planning interface
-│
-├── docs/                               # Detailed module documentation
-│   ├── SALES_MODULE.md                 # Sales formulas & logic
-│   ├── PRODUCTION_MODULE.md            # Production formulas & logic
-│   ├── PURCHASING_MODULE.md            # Purchasing formulas & logic
-│   └── LOGISTICS_MODULE.md             # Logistics formulas & logic
-│
-├── ARCHITECTURE.md                     # Technical architecture & data flow
-└── CHANGELOG.md                        # Detailed change history
+│       ├── logisticsRouter.js          # Pure VRP distance, 40h validation, event multiplier & Clarke-Wright
+│       ├── TurkeyMap.js                # Interactive Anatolian SVG route map
+│       └── LogisticsScreen.js          # Fleet garage, dispatch builder & truck purchases
+├── tests/
+│   └── workflow-planning.test.js       # 12 comprehensive engine, router, sync & admin-security suites
+└── docs/
+    ├── screenshots/                    # Verified desktop UI screenshots
+    ├── SALES_MODULE.md
+    ├── PRODUCTION_MODULE.md
+    ├── PURCHASING_MODULE.md
+    ├── LOGISTICS_MODULE.md
+    └── Game_Logic_Mechanics_Report.md
 ```
+
+For deeper technical details, see [ARCHITECTURE.md](ARCHITECTURE.md) and the module specifications in [`docs/`](docs/).
 
 ---
 
-## 🎮 How to Play
+## Credits
 
-### Game Structure
-The simulation runs for **6 rounds**. Each round, the player navigates to one or more modules from the Home Screen, makes decisions, and reviews results. New games start from a shared **Round 1 forecast of 1,800 units**, with enough finished goods to cover the opening demand target.
-
-### Module Flows
-
-**📊 Sales (per round):**
-```
-Home → View current demand trend → Choose advisor method → Enter next-round prediction →
-Select strategic decisions → Submit next-round forecast/strategy → Home
-```
-
-**🏭 Production (per round):**
-```
-Home → Execute saved production goal → Enter next-round MPS → Choose investment →
-Review next-round MRP → Submit → Home
-```
-
-**🛒 Purchasing (per round):**
-```
-Home → View Production's saved material target → Select suppliers → Enter quantities →
-Review lead-time coverage and costs → Submit orders → Home
-```
-
-**🚚 Logistics (current round):**
-```
-Home → Select current-round customers on map → Deploy fleet →
-View route, cost, and efficiency → Submit delivery plan → Home
-```
-
----
-
-## 🧮 Key Formulas Summary
-
-### Sales
-| Formula | Expression |
-|---------|------------|
-| Moving Average | `F_(t+1) = average of recent demand history` |
-| Exponential Smoothing | `F_(t+1) = α × D_t + (1-α) × F_t`, α = 0.3 |
-| Forecast Accuracy | `1 - |D_actual - D_forecast| / D_actual` |
-| Revenue | `Actual Demand × Base Price × Price Multiplier` |
-
-### Production
-| Formula | Expression |
-|---------|------------|
-| Current Execution | `Run saved Production.currentGoal for the current round` |
-| Next-Round MRP | `Net Need = max(0, Next MPS - Projected Stock After Current Execution)` |
-| Efficiency | `(Actual Production / Capacity) - (Scrap / MPS)` |
-| Total Cost | `Material + Conversion + Investment` |
-
-### Purchasing
-| Formula | Expression |
-|---------|------------|
-| Planning Target | `ProductionMRP.mpsQuantity` for the saved next-round production goal |
-| EOQ | `√((2 × Production Target × Ordering Cost) / Holding Cost)` |
-| Order Cost | `(Qty × Unit Price) + ₺100` per material |
-| Same-Supplier Discount | `Total × 10%` if both materials from same supplier |
-
-### Logistics
-| Formula | Expression |
-|---------|------------|
-| Distance | `√((x₂-x₁)² + (y₂-y₁)²) × 10 km` |
-| Cost | `$5,000 + Distance × $25/km` |
-| Efficiency | `Estimated Minimum Cost / Player Cost` |
-
-> For detailed formulas, worked examples, and complete logic explanations, see the individual module docs in the `docs/` folder.
-
----
-
-## 🎲 Crisis System
-
-Random events add uncertainty to Production and Purchasing modules.
-
-**Production Crises (20% chance per round):**
-| Crisis | Effect |
-|--------|--------|
-| Label Printing Failure | +50% conversion cost |
-| Software Crash | 10% scrap rate |
-| Double Machine Failure | All production cancelled |
-| Box Folding Failure | 20% scrap rate |
-
-**Purchasing Crises (10% chance per round):**
-| Crisis | Effect |
-|--------|--------|
-| Supplier Strike | +50% material prices |
-| Logistics Delay | +₺100 expedited shipping |
-| Quality Control Failure | 20% of materials rejected |
-
----
-
-## 🛠 Technology Stack
-
-| Technology | Purpose | How Loaded |
-|------------|---------|------------|
-| React 18 | UI components & state | CDN (unpkg.com) |
-| ReactDOM 18 | DOM rendering | CDN (unpkg.com) |
-| Babel Standalone | In-browser JSX transpilation | CDN (unpkg.com) |
-| Tailwind CSS | Utility-first styling | CDN (cdn.tailwindcss.com) |
-
-**No build system required.** No Node.js, npm, webpack, or Vite needed. All transpilation happens in the browser.
-
----
-
-## 📊 Initial Game Parameters
-
-| Parameter | Value |
-|-----------|-------|
-| Total rounds | 6 |
-| Starting capacity | 1,000 units |
-| Starting boxes | 500 |
-| Starting labels | 500 |
-| Starting finished products | 200 |
-| Base selling price | ₺25/unit |
-| Box cost (production) | ₺20/unit |
-| Label cost (production) | ₺5/unit |
-| Conversion cost | ₺15/unit |
-| Purchasing budget/round | ₺10,000 |
-| Demand variability | ±15% |
-
----
-
-## 📝 Documentation Index
-
-| Document | Contents |
-|----------|----------|
-| [SALES_MODULE.md](docs/SALES_MODULE.md) | Sales forecasting formulas, strategic decisions, accuracy KPI |
-| [PRODUCTION_MODULE.md](docs/PRODUCTION_MODULE.md) | MRP, efficiency, cost calculations, crisis scenarios |
-| [PURCHASING_MODULE.md](docs/PURCHASING_MODULE.md) | EOQ, supplier reliability, ordering costs, budget management |
-| [LOGISTICS_MODULE.md](docs/LOGISTICS_MODULE.md) | VRP distance, transportation cost, route efficiency KPI |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | File structure, data flow diagrams, guides for adding features |
-| [CHANGELOG.md](CHANGELOG.md) | Detailed record of modularization changes |
-
----
-
-## 🔄 Future Improvements
-
-- **Backend integration** (Django + PostgreSQL) for persistent game state
-- **Multi-player support** with real-time role coordination
-- **User authentication** and leaderboards
-- **Data persistence** (save/load games, prevent refresh reset)
-- **Professor admin panel** for scenario configuration
-- **Full VRP solver** for Logistics module (currently uses heuristic approximation)
-
----
-
-## 🐛 Known Limitations
-
-- No connection between modules (each operates independently)
-- No data persistence — refreshing the browser resets the game
-- No user authentication
-- Logistics efficiency uses a 70% heuristic approximation for optimal route
-- Crisis effects are simplified (single event per round)
-
----
-
-**Course:** Industrial Engineering — Supply Chain Simulation  
-**Created by:** Ali Murat Gültekin & Başar Erses & Cem Sarp Takım
+**Course:** ENS 491 — Industrial Engineering Graduation Project (Supply Chain Simulation)  
+**Authors:** Ali Murat Gültekin, Başar Erses, and Cem Sarp Takım

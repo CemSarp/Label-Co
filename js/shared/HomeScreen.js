@@ -1,156 +1,444 @@
-// Home Screen Component
-function HomeScreen({ onStartTurn, currentTurn, totalTurns, onGoToLogistics, onGoToSales, onGoToPurchasing, completedModules, onAdvanceTurn, onExit, gameState, gameMode, sessionInfo, sessionData }) {
+// Home Screen — Operations Command Board
+function HomeScreen({
+    onStartTurn,
+    currentTurn,
+    totalTurns,
+    onGoToLogistics,
+    onGoToSales,
+    onGoToPurchasing,
+    completedModules,
+    onAdvanceTurn,
+    onExit,
+    gameState,
+    gameMode,
+    sessionInfo,
+    sessionData
+}) {
     const isMultiplayer = gameMode === 'multi' && sessionInfo;
     const myRole = isMultiplayer ? sessionInfo.role : null;
 
-    // Use multiplayer submissions if available, otherwise local completedModules
-    const isSalesDone = isMultiplayer ? (sessionData?.submissions?.sales) : completedModules?.sales;
-    const isProductionDone = isMultiplayer ? (sessionData?.submissions?.production) : completedModules?.production;
-    const isPurchasingDone = isMultiplayer ? (sessionData?.submissions?.purchasing) : completedModules?.purchasing;
-    const isLogisticsDone = isMultiplayer ? (sessionData?.submissions?.logistics) : completedModules?.logistics;
+    const isSalesDone = isMultiplayer ? Boolean(sessionData && sessionData.submissions && sessionData.submissions.sales) : Boolean(completedModules && completedModules.sales);
+    const isProductionDone = isMultiplayer ? Boolean(sessionData && sessionData.submissions && sessionData.submissions.production) : Boolean(completedModules && completedModules.production);
+    const isPurchasingDone = isMultiplayer ? Boolean(sessionData && sessionData.submissions && sessionData.submissions.purchasing) : Boolean(completedModules && completedModules.purchasing);
+    const isLogisticsDone = isMultiplayer ? Boolean(sessionData && sessionData.submissions && sessionData.submissions.logistics) : Boolean(completedModules && completedModules.logistics);
     const allDone = isSalesDone && isProductionDone && isPurchasingDone && isLogisticsDone;
 
-    // In multiplayer, only allow access to your assigned role AND enforce sequential order
+    // Parallel handoff in multiplayer: Sales -> Production -> (Purchasing & Logistics in parallel)
     const canAccessSales = !isMultiplayer || myRole === 'sales';
     const canAccessProduction = !isMultiplayer || (myRole === 'production' && isSalesDone);
     const canAccessPurchasing = !isMultiplayer || (myRole === 'purchasing' && isProductionDone);
-    const canAccessLogistics = !isMultiplayer || (myRole === 'logistics' && isPurchasingDone);
+    const canAccessLogistics = !isMultiplayer || (myRole === 'logistics' && isProductionDone);
 
-    // Get player names for submission status in multiplayer
     const getPlayerForRole = (role) => {
         if (!isMultiplayer || !sessionData || !sessionData.players) return null;
-        // sessionData.players is like { sales: { name: 'Alice' }, production: { name: 'Bob' } }
         return sessionData.players[role];
     };
+
+    const netWorth = gameState && gameState.financials ? gameState.financials.netWorth : 100000;
+    const netDelta = netWorth - 100000;
+    const activeInv = gameState && gameState.investment ? gameState.investment.activeInvestment : null;
+    const currentForecast = (gameState && (gameState.currentDemandForecast || gameState.systemRequirement)) || 1800;
+    const nextForecast = gameState && gameState.nextDemandForecast;
+    const savedCurrentGoal = (gameState && gameState.production && gameState.production.currentGoal && gameState.production.currentGoal.mpsQuantity) || 0;
+    const savedNextGoal = (gameState && gameState.productionMRP && gameState.productionMRP.mpsQuantity) || 0;
+    const boxes = (gameState && gameState.inventory && gameState.inventory.boxes) || 0;
+    const labels = (gameState && gameState.inventory && gameState.inventory.labels) || 0;
+    const finished = (gameState && gameState.inventory && gameState.inventory.finishedProducts) || 0;
+    const activeCityDemand = Object.values((gameState && gameState.activeDemands) || {}).reduce((sum, d) => sum + d, 0);
+    const completedCount = [isSalesDone, isProductionDone, isPurchasingDone, isLogisticsDone].filter(Boolean).length;
+
+    const activeEvent = getActiveMarketEvent(gameState);
+    const upcomingEvent = getUpcomingMarketEvent(gameState);
+    const challengeMode = !isAdvisorEnabled(gameState);
+
+    const nextVoteTurn = (() => {
+        for (let t = currentTurn; t < totalTurns; t++) {
+            if (isInvestmentVoteTurn(t, totalTurns)) return t;
+        }
+        return null;
+    })();
+
+    const stations = [
+        {
+            id: 'sales',
+            step: '01',
+            title: 'Sales & Forecasting',
+            subtitle: `Forecast Round ${currentTurn + 1} demand and choose next round's market strategy`,
+            icon: 'trendingUp',
+            accent: '#1F7A6B',
+            done: isSalesDone,
+            canAccess: canAccessSales,
+            waitingLabel: null,
+            actionLabel: 'Open forecasting desk',
+            onClick: onGoToSales,
+            handoffLabel: nextForecast ? `Round ${currentTurn + 1} forecast` : `Locked Round ${currentTurn} forecast`,
+            handoffValue: `${(nextForecast || currentForecast).toLocaleString()} units`
+        },
+        {
+            id: 'production',
+            step: '02',
+            title: 'Production & MRP',
+            subtitle: `Execute Round ${currentTurn} goal (${savedCurrentGoal.toLocaleString()} units) and plan Round ${currentTurn + 1}`,
+            icon: 'factory',
+            accent: '#B86B11',
+            done: isProductionDone,
+            canAccess: canAccessProduction,
+            waitingLabel: myRole === 'production' ? 'Waiting for Sales' : null,
+            actionLabel: 'Open factory floor',
+            onClick: onStartTurn,
+            handoffLabel: savedNextGoal > 0 ? `Saved Round ${currentTurn + 1} MPS` : 'Plant capacity',
+            handoffValue: savedNextGoal > 0 ? `${savedNextGoal.toLocaleString()} units` : `${(gameState ? gameState.capacity : 1400).toLocaleString()} units`
+        },
+        {
+            id: 'purchasing',
+            step: '03',
+            title: 'Purchasing & EOQ',
+            subtitle: `Source boxes and labels for Round ${currentTurn + 1} production target`,
+            icon: 'shoppingCart',
+            accent: '#265C9B',
+            done: isPurchasingDone,
+            canAccess: canAccessPurchasing,
+            waitingLabel: myRole === 'purchasing' ? 'Waiting for Production' : null,
+            actionLabel: 'Open procurement desk',
+            onClick: onGoToPurchasing,
+            handoffLabel: 'Raw materials in warehouse',
+            handoffValue: `${boxes.toLocaleString()} box · ${labels.toLocaleString()} lbl`
+        },
+        {
+            id: 'logistics',
+            step: '04',
+            title: 'Logistics & Dispatch',
+            subtitle: `Dispatch trucks across Turkey to deliver Round ${currentTurn} customer orders (${activeCityDemand.toLocaleString()} units)`,
+            icon: 'truck',
+            accent: '#C84B24',
+            done: isLogisticsDone,
+            canAccess: canAccessLogistics,
+            waitingLabel: myRole === 'logistics' ? 'Waiting for Production' : null,
+            actionLabel: 'Open dispatch map',
+            onClick: onGoToLogistics,
+            handoffLabel: 'Ready finished goods',
+            handoffValue: `${finished.toLocaleString()} units`
+        }
+    ];
+
     return (
-        <div className="min-h-screen gradient-bg flex items-center justify-center p-6">
-            <div className="bg-white rounded-3xl card-shadow p-12 max-w-2xl w-full">
-                <div className="flex justify-end mb-6">
-                    <button
-                        onClick={onExit}
-                        className="bg-gray-100 text-gray-700 font-medium px-5 py-2 rounded-full hover:bg-red-50 hover:text-red-600 transition-colors"
-                    >
-                        Exit
-                    </button>
-                </div>
-                <div className="text-center">
-                    <h1 className="text-5xl font-bold text-gray-800 mb-4">Label & Co.</h1>
-                    <h2 className="text-2xl text-gray-600 mb-8">Supply Chain Simulation</h2>
-
-                    <div className="bg-purple-50 rounded-2xl p-8 mb-8">
-                        <p className="text-lg text-gray-700 mb-4">
-                            Explore the <span className="font-bold text-purple-600">Supply Chain Modules</span>:
-                        </p>
-                        <ul className="text-left text-gray-700 space-y-2 mb-6">
-                            <li>📊 <strong>Sales:</strong> Forecast next-round demand and make strategic decisions</li>
-                            <li>🏭 <strong>Production:</strong> Execute saved goals and plan next-round MPS</li>
-                            <li>🛒 <strong>Purchasing:</strong> Buy materials for Production's saved goal</li>
-                            <li>🚚 <strong>Logistics:</strong> Deliver current-round demand</li>
-                        </ul>
-                        <p className="text-sm text-gray-600 italic border-l-4 border-purple-400 pl-4">
-                            Modules are interconnected with a one-round planning lag: current demand is delivered now, while Sales, Production, and Purchasing prepare the next round.
-                        </p>
-                    </div>
-
-                    <div className="bg-gray-100 rounded-xl p-6 mb-8">
-                        <p className="text-3xl font-bold text-gray-800">
-                            Round {currentTurn} / {totalTurns}
-                        </p>
-                        <div className="w-full bg-gray-300 rounded-full h-3 mt-4">
-                            <div
-                                className="gradient-bg h-3 rounded-full transition-all duration-500"
-                                style={{ width: `${(currentTurn / totalTurns) * 100}%` }}
-                            ></div>
-                        </div>
-                        {gameState && gameState.financials && (
-                            <div className="mt-4 pt-4 border-t border-gray-300">
-                                <div className="flex justify-between items-center">
-                                    <span className="text-gray-600 font-medium">Company Net Worth:</span>
-                                    <span className={`text-2xl font-bold ${gameState.financials.netWorth >= 100000 ? 'text-green-600' : 'text-red-600'}`}>
-                                        ₺{gameState.financials.netWorth.toLocaleString()}
+        <div className="min-h-screen board-grid-bg px-4 sm:px-6 lg:px-8 py-6">
+            <div className="max-w-6xl mx-auto space-y-5 animate-enter">
+                {/* Top Command Bar */}
+                <header className="surface-card rounded-2xl px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5">
+                        <BrandMark size={32} />
+                        <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <h1 className="font-display text-xl font-medium text-[#1C1B18] tracking-tight leading-tight">
+                                    Label &amp; Co. Operations Board
+                                </h1>
+                                {challengeMode && (
+                                    <span className="stamp-badge text-[11px] px-2 py-0.5 rounded-md bg-[#FDF3E3] text-[#7A4406] border border-[#B4690E]/20">
+                                        Challenge mode
                                     </span>
-                                </div>
-                                {gameState.investment && gameState.investment.activeInvestment && (
-                                    <div className="mt-2 flex items-center justify-center gap-2 bg-purple-50 rounded-lg px-3 py-2">
-                                        <span>{gameState.investment.activeInvestment.icon}</span>
-                                        <span className="text-sm font-medium text-purple-700">
-                                            {gameState.investment.activeInvestment.name}
-                                        </span>
-                                        <span className="text-xs text-purple-500">
-                                            (until Round {gameState.investment.activeInvestment.endTurn})
-                                        </span>
-                                    </div>
                                 )}
                             </div>
+                            <p className="text-xs text-[#7A746A]">
+                                {isMultiplayer ? `Multiplayer room ${sessionInfo.roomCode}` : 'Solo campaign'} · Fixed overhead ₺{(GAME_CONFIG.fixedOverheadPerRound || 0).toLocaleString()}/round
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-4 flex-wrap">
+                        <div className="text-right">
+                            <p className="text-xs text-[#7A746A]">Company net worth</p>
+                            <div className="flex items-baseline gap-2 justify-end">
+                                <span className={`font-mono text-xl font-medium tabular-nums ${netWorth >= 100000 ? 'text-[#1E7E4E]' : 'text-[#C23B32]'}`}>
+                                    ₺{netWorth.toLocaleString()}
+                                </span>
+                                <span className="font-mono text-xs text-[#7A746A] tabular-nums">
+                                    {netDelta >= 0 ? '+' : ''}₺{netDelta.toLocaleString()}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div className="h-8 w-px bg-[#1C1B18]/10 hidden sm:block"></div>
+
+                        <button
+                            type="button"
+                            onClick={onExit}
+                            className="px-4 py-2 rounded-lg bg-[#EBE5D9] text-[#1C1B18] text-sm font-medium hover:bg-[#FCEAE8] hover:text-[#C23B32] active:scale-[0.98] transition-[background-color,color,transform] duration-150"
+                        >
+                            Exit game
+                        </button>
+                    </div>
+                </header>
+
+                {/* Market Bulletin — Active or Foreshadowed Next-Round Event */}
+                {(activeEvent || upcomingEvent) && (
+                    <section className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {activeEvent && (
+                            <div className="px-5 py-4 rounded-2xl bg-[#1C1B18] text-[#F4F1EA] flex items-start gap-3.5 md:col-span-2">
+                                <div className="w-9 h-9 rounded-xl bg-[#C84B24] text-white flex items-center justify-center shrink-0 mt-0.5">
+                                    <Icon name="compass" size={17} />
+                                </div>
+                                <div className="min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="stamp-badge text-[11px] px-2 py-0.5 rounded bg-[#C84B24] text-white">
+                                            Active in Round {currentTurn}
+                                        </span>
+                                        <h2 className="font-display text-sm font-medium text-white">{activeEvent.title}</h2>
+                                    </div>
+                                    <p className="text-xs text-[#D8D1C4] mt-1">{activeEvent.summary}</p>
+                                </div>
+                            </div>
+                        )}
+                        {upcomingEvent && (
+                            <div className="px-5 py-4 rounded-2xl bg-[#FDF3E3] border border-[#B4690E]/30 flex items-start gap-3.5 md:col-span-2">
+                                <div className="w-9 h-9 rounded-xl bg-[#B4690E] text-white flex items-center justify-center shrink-0 mt-0.5">
+                                    <Icon name="alert" size={17} />
+                                </div>
+                                <div className="min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="stamp-badge text-[11px] px-2 py-0.5 rounded bg-[#B4690E]/15 text-[#7A4406]">
+                                            Market bulletin · Next round (R{upcomingEvent.round})
+                                        </span>
+                                        <h2 className="font-display text-sm font-medium text-[#1C1B18]">{upcomingEvent.title}</h2>
+                                    </div>
+                                    <p className="text-xs text-[#57524A] mt-1">
+                                        {upcomingEvent.summary} <span className="font-medium text-[#7A4406]">{upcomingEvent.actionHint}</span>
+                                    </p>
+                                </div>
+                            </div>
+                        )}
+                    </section>
+                )}
+
+                {/* Campaign Round Track & Active Status */}
+                <section className="surface-card rounded-2xl p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
+                        <div className="flex items-center gap-3">
+                            <span className="stamp-badge text-sm font-medium px-3 py-1 rounded-lg bg-[#1C1B18] text-[#F4F1EA]">
+                                Round {currentTurn} / {totalTurns}
+                            </span>
+                            <span className="text-sm text-[#57524A]">
+                                {completedCount} of 4 department plans submitted
+                            </span>
+                        </div>
+
+                        {activeInv ? (
+                            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#FDF3E3] border border-[#B4690E]/20 text-xs text-[#7A4406]">
+                                <Icon name={activeInv.iconKey || 'award'} size={14} className="text-[#B4690E]" />
+                                <span className="font-medium">{activeInv.name}</span>
+                                <span className="font-mono text-[#9A5B13]">through R{activeInv.endTurn - 1}</span>
+                            </div>
+                        ) : nextVoteTurn ? (
+                            <span className="text-xs font-mono text-[#7A746A]">
+                                Next board vote after Round {nextVoteTurn}
+                            </span>
+                        ) : (
+                            <span className="text-xs font-mono text-[#7A746A]">
+                                Final stretch
+                            </span>
                         )}
                     </div>
 
-                    <div className="space-y-4">
-                        <button
-                            onClick={onGoToSales}
-                            disabled={isSalesDone || !canAccessSales}
-                            className={`w-full font-bold text-xl px-12 py-4 rounded-full transition-all duration-300 ${isSalesDone ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                                : !canAccessSales ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                                    : 'bg-green-600 text-white hover:bg-green-700 hover:shadow-2xl transform hover:scale-105'
-                                }`}
-                        >
-                            {isSalesDone ? '✅ Sales Forecast Submitted' : !canAccessSales
-                                ? `📊 Sales ${getPlayerForRole('sales') ? '(' + getPlayerForRole('sales').name + ')' : '(Unassigned)'}`
-                                : '📊 Sales Manager'}
-                        </button>
+                    <div
+                        className="grid gap-1.5"
+                        style={{ gridTemplateColumns: `repeat(${totalTurns}, minmax(0, 1fr))` }}
+                        role="progressbar"
+                        aria-valuenow={currentTurn}
+                        aria-valuemin={1}
+                        aria-valuemax={totalTurns}
+                    >
+                        {Array.from({ length: totalTurns }, (_, idx) => {
+                            const roundNum = idx + 1;
+                            const isPast = roundNum < currentTurn;
+                            const isCurrent = roundNum === currentTurn;
+                            const isVoteRound = isInvestmentVoteTurn(roundNum, totalTurns);
+                            const hasEvent = Boolean(getActiveMarketEvent(gameState, roundNum));
+                            return (
+                                <div
+                                    key={roundNum}
+                                    title={
+                                        isVoteRound
+                                            ? `Round ${roundNum} (Investment Vote)`
+                                            : hasEvent
+                                                ? `Round ${roundNum} (Market Event)`
+                                                : `Round ${roundNum}`
+                                    }
+                                    className="flex flex-col items-center gap-1"
+                                >
+                                    <div
+                                        className={`w-full h-2.5 rounded-sm transition-colors ${
+                                            isCurrent
+                                                ? 'bg-[#C84B24]'
+                                                : isPast
+                                                    ? 'bg-[#1C1B18]'
+                                                    : isVoteRound
+                                                        ? 'bg-[#D8CFC0] ring-1 ring-[#B4690E]/50'
+                                                        : 'bg-[#EBE5D9]'
+                                        }`}
+                                    />
+                                    <span className={`font-mono text-[10px] tabular-nums ${isCurrent ? 'text-[#C84B24] font-semibold' : 'text-[#7A746A]'}`}>
+                                        {roundNum}
+                                    </span>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </section>
 
-                        <button
-                            onClick={onStartTurn}
-                            disabled={isProductionDone || !canAccessProduction}
-                            className={`w-full font-bold text-xl px-12 py-4 rounded-full transition-all duration-300 ${isProductionDone ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                                : !canAccessProduction ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                                    : 'gradient-bg text-white hover:shadow-2xl transform hover:scale-105'
-                                }`}
-                        >
-                            {isProductionDone ? '✅ Production Plan Submitted' : !canAccessProduction
-                                ? (myRole === 'production' ? '⏳ Waiting for Sales...' : `🏭 Production ${getPlayerForRole('production') ? '(' + getPlayerForRole('production').name + ')' : '(Unassigned)'}`)
-                                : '🏭 Production Manager'}
-                        </button>
+                {/* Live Supply Chain Handoff Strip */}
+                <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="surface-card rounded-xl px-4 py-3.5">
+                        <p className="text-xs text-[#7A746A]">Active customer orders</p>
+                        <p className="font-mono text-xl font-medium text-[#1C1B18] tabular-nums mt-0.5">
+                            {activeCityDemand.toLocaleString()} <span className="text-xs font-sans text-[#7A746A]">units</span>
+                        </p>
+                    </div>
+                    <div className="surface-card rounded-xl px-4 py-3.5">
+                        <p className="text-xs text-[#7A746A]">Finished goods ready</p>
+                        <p className={`font-mono text-xl font-medium tabular-nums mt-0.5 ${finished < activeCityDemand ? 'text-[#B4690E]' : 'text-[#1E7E4E]'}`}>
+                            {finished.toLocaleString()} <span className="text-xs font-sans text-[#7A746A]">units</span>
+                        </p>
+                    </div>
+                    <div className="surface-card rounded-xl px-4 py-3.5">
+                        <p className="text-xs text-[#7A746A]">Raw material stock</p>
+                        <p className="font-mono text-xl font-medium text-[#1C1B18] tabular-nums mt-0.5">
+                            {boxes.toLocaleString()} <span className="text-xs font-sans text-[#7A746A]">/</span> {labels.toLocaleString()}
+                        </p>
+                    </div>
+                    <div className="surface-card rounded-xl px-4 py-3.5">
+                        <p className="text-xs text-[#7A746A]">Saved Round {currentTurn + 1} goal</p>
+                        <p className="font-mono text-xl font-medium text-[#1C1B18] tabular-nums mt-0.5">
+                            {savedNextGoal > 0 ? savedNextGoal.toLocaleString() : '—'} <span className="text-xs font-sans text-[#7A746A]">{savedNextGoal > 0 ? 'units' : 'pending'}</span>
+                        </p>
+                    </div>
+                </section>
 
-                        <button
-                            onClick={onGoToPurchasing}
-                            disabled={isPurchasingDone || !canAccessPurchasing}
-                            className={`w-full font-bold text-xl px-12 py-4 rounded-full transition-all duration-300 ${isPurchasingDone ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                                : !canAccessPurchasing ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                                    : 'bg-orange-600 text-white hover:bg-orange-700 hover:shadow-2xl transform hover:scale-105'
-                                }`}
-                        >
-                            {isPurchasingDone ? '✅ Purchasing Orders Submitted' : !canAccessPurchasing
-                                ? (myRole === 'purchasing' ? '⏳ Waiting for Production...' : `🛒 Purchasing ${getPlayerForRole('purchasing') ? '(' + getPlayerForRole('purchasing').name + ')' : '(Unassigned)'}`)
-                                : '🛒 Purchasing Manager'}
-                        </button>
-
-                        <button
-                            onClick={onGoToLogistics}
-                            disabled={isLogisticsDone || !canAccessLogistics}
-                            className={`w-full font-bold text-xl px-12 py-4 rounded-full transition-all duration-300 ${isLogisticsDone ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                                : !canAccessLogistics ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                                    : 'bg-blue-600 text-white hover:bg-blue-700 hover:shadow-2xl transform hover:scale-105'
-                                }`}
-                        >
-                            {isLogisticsDone ? '✅ Logistics Plan Submitted' : !canAccessLogistics
-                                ? (myRole === 'logistics' ? '⏳ Waiting for Purchasing...' : `🚚 Logistics ${getPlayerForRole('logistics') ? '(' + getPlayerForRole('logistics').name + ')' : '(Unassigned)'}`)
-                                : '🚚 Logistics Manager'}
-                        </button>
+                {/* 4-Station Supply Chain Pipeline */}
+                <section>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <h2 className="font-display text-base font-medium text-[#1C1B18]">
+                            Department stations
+                        </h2>
+                        <p className="text-xs text-[#7A746A]">
+                            Handoff flow: Sales → Production → Purchasing &amp; Logistics (parallel)
+                        </p>
                     </div>
 
-                    {allDone && (
-                        <div className="mt-8 pt-8 border-t-2 border-dashed border-gray-300 animate-fade-in-up">
-                            <p className="text-xl font-bold text-green-700 mb-4">🎉 All roles have submitted their decisions!</p>
-                            <button
-                                onClick={onAdvanceTurn}
-                                className="w-full bg-indigo-600 text-white font-bold text-2xl px-12 py-6 rounded-3xl shadow-lg hover:bg-indigo-700 hover:shadow-2xl transform hover:scale-105 transition-all duration-300 animate-pulse"
-                            >
-                                📊 Resolve Round
-                            </button>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {stations.map((station) => {
+                            const disabled = station.done || !station.canAccess;
+                            const player = getPlayerForRole(station.id);
+
+                            let statusBadge;
+                            if (station.done) {
+                                statusBadge = (
+                                    <span className="stamp-badge whitespace-nowrap shrink-0 inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-md bg-[#E8F5EE] text-[#1E7E4E]">
+                                        <Icon name="check" size={13} /> Submitted
+                                    </span>
+                                );
+                            } else if (!station.canAccess) {
+                                statusBadge = (
+                                    <span className="stamp-badge whitespace-nowrap shrink-0 inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-md bg-[#EBE5D9] text-[#7A746A]">
+                                        <Icon name="lock" size={12} />
+                                        {station.waitingLabel || (player ? player.name : 'Locked')}
+                                    </span>
+                                );
+                            } else {
+                                statusBadge = (
+                                    <span className="stamp-badge whitespace-nowrap shrink-0 text-xs px-2.5 py-0.5 rounded-md bg-[#FDF3E3] text-[#B4690E]">
+                                        Action needed
+                                    </span>
+                                );
+                            }
+
+                            return (
+                                <button
+                                    key={station.id}
+                                    type="button"
+                                    onClick={station.onClick}
+                                    disabled={disabled}
+                                    className={`group surface-card rounded-2xl p-5 text-left flex flex-col justify-between transition-[border-color,background-color,transform] duration-150 ${
+                                        station.done
+                                            ? 'bg-[#FDFBF7]/75 opacity-85 cursor-default'
+                                            : !station.canAccess
+                                                ? 'bg-[#EBE5D9]/55 opacity-70 cursor-not-allowed'
+                                                : 'hover:border-[#1C1B18]/40 active:scale-[0.99] cursor-pointer'
+                                    }`}
+                                >
+                                    <div>
+                                        <div className="flex items-start justify-between gap-3 mb-4">
+                                            <div className="flex items-center gap-3">
+                                                <div
+                                                    className="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0"
+                                                    style={{ backgroundColor: station.done ? '#1E7E4E' : station.accent }}
+                                                >
+                                                    <Icon name={station.done ? 'check' : station.icon} size={18} />
+                                                </div>
+                                                <div>
+                                                    <span className="font-mono text-[11px] text-[#7A746A]">Station {station.step}</span>
+                                                    <h3 className="font-display text-lg font-medium text-[#1C1B18] leading-snug">
+                                                        {station.title}
+                                                    </h3>
+                                                </div>
+                                            </div>
+                                            {statusBadge}
+                                        </div>
+
+                                        <p className="text-sm text-[#57524A] leading-relaxed">
+                                            {station.subtitle}
+                                        </p>
+                                    </div>
+
+                                    <div className="mt-5 pt-4 border-t border-[#1C1B18]/10 flex items-center justify-between gap-2">
+                                        <div>
+                                            <p className="text-[11px] text-[#7A746A]">{station.handoffLabel}</p>
+                                            <p className="font-mono text-sm font-medium text-[#1C1B18] tabular-nums">
+                                                {station.handoffValue}
+                                            </p>
+                                        </div>
+                                        {!disabled && (
+                                            <span
+                                                className="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap"
+                                                style={{ color: station.accent }}
+                                            >
+                                                <span>{station.actionLabel}</span>
+                                                <Icon name="arrowRight" size={15} className="group-hover:translate-x-0.5 transition-transform duration-150" />
+                                            </span>
+                                        )}
+                                    </div>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </section>
+
+                {/* Resolve Round Action Bar */}
+                {allDone && (
+                    <section className="bg-[#1C1B18] text-[#F4F1EA] rounded-2xl p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-enter">
+                        <div className="flex items-center gap-3.5">
+                            <div className="w-10 h-10 rounded-xl bg-[#1E7E4E] text-white flex items-center justify-center shrink-0">
+                                <Icon name="checkCircle" size={20} />
+                            </div>
+                            <div>
+                                <h3 className="font-display text-lg font-medium text-white">
+                                    All four department plans are locked in
+                                </h3>
+                                <p className="text-sm text-[#A69F93]">
+                                    Resolve Round {currentTurn} to settle revenue, operating overhead, and updated net worth.
+                                </p>
+                            </div>
                         </div>
-                    )}
-                </div>
+
+                        <button
+                            type="button"
+                            onClick={onAdvanceTurn}
+                            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#C84B24] hover:bg-[#A93D1B] text-white font-medium text-base active:scale-[0.98] transition-[background-color,transform] duration-150 shrink-0"
+                        >
+                            <span>Resolve Round {currentTurn}</span>
+                            <Icon name="arrowRight" size={18} />
+                        </button>
+                    </section>
+                )}
             </div>
         </div>
     );

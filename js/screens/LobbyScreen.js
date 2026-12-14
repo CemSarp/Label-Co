@@ -1,32 +1,46 @@
-// Lobby Screen — Main entry point for Multiplayer (Classroom, Independent, Admin)
-function LobbyScreen({ onSessionReady, onJoinClass, onInstructorAccess, onBack }) {
-    const [view, setView] = useState('menu'); // 'menu' | 'join_class' | 'independent' | 'instructor_pin' | 'create_class' | 'create_indep' | 'join_indep'
+// Lobby Screen — Classroom Tournaments, Independent Rooms & Verified Instructor Hub
+function LobbyScreen({
+    adminSession,
+    onAdminAuthenticated,
+    onSessionReady,
+    onJoinClass,
+    onOpenExistingClass,
+    onInstructorAccess,
+    onBack
+}) {
+    const [view, setView] = useState('menu');
     const [name, setName] = useState('');
     const [roomCode, setRoomCode] = useState('');
     const [classCode, setClassCode] = useState('');
+    const [existingClassCode, setExistingClassCode] = useState('');
     const [pin, setPin] = useState('');
     const [numTeams, setNumTeams] = useState(10);
+    const [totalTurns, setTotalTurns] = useState(12);
+    const [advisorMode, setAdvisorMode] = useState('guided');
+    const [eventsEnabled, setEventsEnabled] = useState(true);
     const [selectedRole, setSelectedRole] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
-    // -- Independent Multiplayer Methods --
+    const hasValidAdminSession = Boolean(
+        adminSession && adminSession.token && adminSession.expiresAt && Date.now() < adminSession.expiresAt
+    );
+
     const handleCreateIndependent = () => {
-        if (!name.trim()) { setError('Please enter your name'); return; }
-        if (!selectedRole) { setError('Please select a role to play as'); return; }
+        if (!name.trim()) { setError('Enter your name'); return; }
+        if (!selectedRole) { setError('Select a department role'); return; }
         setLoading(true);
         setError('');
 
-        FirebaseService.createSession(name.trim())
+        FirebaseService.createSession(name.trim(), { totalTurns, advisorMode, eventsEnabled })
             .then(function (code) {
-                // Automatically join the newly created room
-                return FirebaseService.joinSession(code, name.trim(), selectedRole, false).then(function(res) {
+                return FirebaseService.joinSession(code, name.trim(), selectedRole, false).then(function (res) {
                     if (res.success) {
                         onSessionReady({
                             roomCode: code,
                             role: selectedRole,
                             playerName: name.trim(),
-                            isInstructor: false // They are a player, not an observer
+                            isInstructor: false
                         });
                     } else {
                         throw new Error(res.error);
@@ -40,36 +54,38 @@ function LobbyScreen({ onSessionReady, onJoinClass, onInstructorAccess, onBack }
     };
 
     const handleJoinIndependent = () => {
-        if (!name.trim()) { setError('Please enter your name'); return; }
+        if (!name.trim()) { setError('Enter your name'); return; }
         if (!roomCode.trim() || roomCode.trim().length !== 6) { setError('Enter a valid 6-character room code'); return; }
-        if (!selectedRole) { setError('Please select a role'); return; }
+        if (!selectedRole) { setError('Select a department role'); return; }
         setLoading(true);
         setError('');
 
-        FirebaseService.joinSession(roomCode.trim().toUpperCase(), name.trim(), selectedRole, false)
+        const code = roomCode.trim().toUpperCase();
+        FirebaseService.joinSession(code, name.trim(), selectedRole, false)
             .then(function (result) {
                 if (result.success) {
                     onSessionReady({
-                        roomCode: roomCode.trim().toUpperCase(),
+                        roomCode: code,
                         role: selectedRole,
                         playerName: name.trim(),
                         isInstructor: false
                     });
                 } else if (result.isTaken) {
-                    // Let them force join
-                    const confirmForce = window.confirm(`Role is currently taken by ${result.currentName}. Are you trying to rejoin after a disconnection? Click OK to take over.`);
+                    const confirmForce = window.confirm(
+                        `This role is currently held by ${result.currentName}. Rejoin using the same name to reclaim your seat?`
+                    );
                     if (confirmForce) {
-                        FirebaseService.joinSession(roomCode.trim().toUpperCase(), name.trim(), selectedRole, true)
-                            .then(res => {
+                        FirebaseService.joinSession(code, name.trim(), selectedRole, true)
+                            .then((res) => {
                                 if (res.success) {
                                     onSessionReady({
-                                        roomCode: roomCode.trim().toUpperCase(),
+                                        roomCode: code,
                                         role: selectedRole,
                                         playerName: name.trim(),
                                         isInstructor: false
                                     });
                                 } else {
-                                    setError('Force join failed: ' + res.error);
+                                    setError(res.error);
                                 }
                                 setLoading(false);
                             });
@@ -87,8 +103,8 @@ function LobbyScreen({ onSessionReady, onJoinClass, onInstructorAccess, onBack }
             });
     };
 
-    // -- Instructor Methods --
     const handleVerifyPin = () => {
+        if (!pin.trim()) { setError('Enter instructor PIN'); return; }
         setLoading(true);
         setError('');
 
@@ -109,12 +125,15 @@ function LobbyScreen({ onSessionReady, onJoinClass, onInstructorAccess, onBack }
                 });
             })
             .then(function (payload) {
-                if (payload.valid) {
+                if (payload.valid && payload.adminToken) {
                     setError('');
                     setPin('');
+                    if (typeof onAdminAuthenticated === 'function') {
+                        onAdminAuthenticated(payload);
+                    }
                     setView('create_class');
                 } else {
-                    setError('Invalid PIN');
+                    setError('Invalid instructor PIN');
                 }
             })
             .catch(function (err) {
@@ -126,39 +145,163 @@ function LobbyScreen({ onSessionReady, onJoinClass, onInstructorAccess, onBack }
     };
 
     const handleCreateClass = () => {
-        if (!name.trim()) { setError('Please enter your name'); return; }
-        const teams = parseInt(numTeams);
+        if (!name.trim()) { setError('Enter instructor name'); return; }
+        const teams = parseInt(numTeams, 10);
         if (isNaN(teams) || teams < 1 || teams > 40) { setError('Teams must be between 1 and 40'); return; }
-        
+
         setLoading(true);
         setError('');
-        onInstructorAccess(name.trim(), teams);
+        Promise.resolve(onInstructorAccess(name.trim(), teams, { totalTurns, advisorMode, eventsEnabled }))
+            .catch(function (err) {
+                setError('Failed to create class: ' + (err && err.message ? err.message : 'Unknown error'));
+                setLoading(false);
+            });
     };
 
-    // -- Component Helpers --
-    const renderBackButton = (targetView = 'menu') => (
-        <button
-            onClick={() => { setView(targetView); setError(''); }}
-            className="w-full bg-gray-200 text-gray-700 font-medium px-6 py-2 rounded-full hover:bg-gray-300 transition-all mt-4"
-        >
-            Back
-        </button>
+    const handleReconnectClass = () => {
+        const code = existingClassCode.trim().toUpperCase();
+        if (code.length < 3) { setError('Enter an existing class code'); return; }
+        setLoading(true);
+        setError('');
+
+        FirebaseService.verifyClassExists(code)
+            .then(function (exists) {
+                if (!exists) {
+                    setError(`No active teams found for class ${code}`);
+                    setLoading(false);
+                } else if (typeof onOpenExistingClass === 'function') {
+                    onOpenExistingClass(code);
+                }
+            })
+            .catch(function (err) {
+                setError('Failed to open class: ' + err.message);
+                setLoading(false);
+            });
+    };
+
+    const Shell = ({ title, subtitle, backTarget, children }) => (
+        <div className="min-h-screen board-grid-bg flex items-center justify-center p-6">
+            <div className="surface-card rounded-2xl p-8 max-w-md w-full space-y-6 animate-enter">
+                <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                        <BrandMark size={26} />
+                        <span className="font-display font-medium text-sm text-[#1C1B18]">Label &amp; Co.</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setError('');
+                            setLoading(false);
+                            if (backTarget === 'exit' && onBack) onBack();
+                            else setView(backTarget || 'menu');
+                        }}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#57524A] hover:text-[#1C1B18]"
+                    >
+                        <Icon name="arrowLeft" size={14} />
+                        <span>Back</span>
+                    </button>
+                </div>
+
+                <div>
+                    <h1 className="font-display text-2xl font-medium text-[#1C1B18] tracking-tight">{title}</h1>
+                    {subtitle && <p className="text-sm text-[#57524A] mt-1">{subtitle}</p>}
+                </div>
+
+                {children}
+
+                {error && (
+                    <div className="px-3.5 py-2.5 rounded-xl bg-[#FCEAE8] border border-[#C23B32]/25 text-xs text-[#8F241D]">
+                        {error}
+                    </div>
+                )}
+            </div>
+        </div>
     );
 
-    const renderRoleSelector = () => (
+    const CampaignRuleControls = () => (
+        <div className="p-3.5 rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/10 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+                <span className="font-medium text-[#57524A]">Campaign length</span>
+                <div className="flex items-center gap-1">
+                    {[8, 12, 20].map((turns) => (
+                        <button
+                            key={turns}
+                            type="button"
+                            onClick={() => setTotalTurns(turns)}
+                            className={`px-2.5 py-1 rounded-md font-mono transition-colors ${
+                                totalTurns === turns
+                                    ? 'bg-[#1C1B18] text-white'
+                                    : 'bg-[#FDFBF7] text-[#57524A] border border-[#1C1B18]/10'
+                            }`}
+                        >
+                            {turns}R
+                        </button>
+                    ))}
+                </div>
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-[#1C1B18]/10">
+                <span className="font-medium text-[#57524A]">Advisors (EOQ / C-W)</span>
+                <div className="flex items-center gap-1">
+                    <button
+                        type="button"
+                        onClick={() => setAdvisorMode('guided')}
+                        className={`px-2.5 py-1 rounded-md transition-colors ${
+                            advisorMode === 'guided' ? 'bg-[#1F7A6B] text-white' : 'bg-[#FDFBF7] text-[#57524A] border border-[#1C1B18]/10'
+                        }`}
+                    >
+                        Guided
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setAdvisorMode('challenge')}
+                        className={`px-2.5 py-1 rounded-md transition-colors ${
+                            advisorMode === 'challenge' ? 'bg-[#B86B11] text-white' : 'bg-[#FDFBF7] text-[#57524A] border border-[#1C1B18]/10'
+                        }`}
+                    >
+                        Challenge
+                    </button>
+                </div>
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-[#1C1B18]/10">
+                <span className="font-medium text-[#57524A]">Foreshadowed market events</span>
+                <button
+                    type="button"
+                    onClick={() => setEventsEnabled(!eventsEnabled)}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                        eventsEnabled ? 'bg-[#FDF3E3] text-[#7A4406] border border-[#B4690E]/25' : 'bg-[#FDFBF7] text-[#7A746A] border border-[#1C1B18]/10'
+                    }`}
+                >
+                    {eventsEnabled ? 'Enabled' : 'Disabled'}
+                </button>
+            </div>
+        </div>
+    );
+
+    const RoleSelector = () => (
         <div>
-            <label className="block text-gray-700 font-medium mb-2 text-sm">Select Your Role</label>
-            <div className="grid grid-cols-2 gap-3">
-                {MULTIPLAYER_ROLES.map(role => {
+            <p className="text-xs font-medium text-[#57524A] mb-2">Choose your department</p>
+            <div className="grid grid-cols-2 gap-2.5">
+                {MULTIPLAYER_ROLES.map((role) => {
                     const info = ROLE_LABELS[role];
+                    const active = selectedRole === role;
                     return (
                         <button
                             key={role}
+                            type="button"
                             onClick={() => setSelectedRole(role)}
-                            className={`p-3 rounded-xl border-2 transition-all text-center ${selectedRole === role ? 'border-blue-500 bg-blue-50 shadow-md' : 'border-gray-200 hover:border-blue-400 bg-gray-50'}`}
+                            className={`p-3 rounded-xl border text-left flex items-center gap-2.5 transition-colors ${
+                                active
+                                    ? 'border-[#C84B24] bg-[#FDF7F4] ring-1 ring-[#C84B24]'
+                                    : 'border-[#1C1B18]/10 bg-[#F4F1EA] hover:border-[#1C1B18]/30'
+                            }`}
                         >
-                            <span className="text-xl block">{info.icon}</span>
-                            <span className="text-xs font-bold text-gray-800">{info.name}</span>
+                            <span
+                                className="w-8 h-8 rounded-lg flex items-center justify-center text-white shrink-0"
+                                style={{ backgroundColor: info.accent }}
+                            >
+                                <Icon name={info.iconKey} size={15} />
+                            </span>
+                            <span className="text-sm font-medium text-[#1C1B18]">{info.name}</span>
                         </button>
                     );
                 })}
@@ -166,247 +309,310 @@ function LobbyScreen({ onSessionReady, onJoinClass, onInstructorAccess, onBack }
         </div>
     );
 
-    // ==========================================
-    // RENDER VIEWS
-    // ==========================================
-
     if (view === 'menu') {
         return (
-            <div className="min-h-screen gradient-bg flex items-center justify-center p-6">
-                <div className="bg-white rounded-3xl card-shadow p-12 max-w-lg w-full text-center">
-                    {onBack && (
-                        <button
-                            onClick={onBack}
-                            className="mb-8 inline-flex items-center text-gray-600 font-medium hover:text-purple-700 transition-colors"
-                        >
-                            ← Back
-                        </button>
-                    )}
-                    <h1 className="text-5xl font-bold text-gray-800 mb-2">Label & Co.</h1>
-                    <p className="text-gray-500 mb-10">Multiplayer Supply Chain Simulation</p>
-
-                    <div className="space-y-4">
-                        <button
-                            onClick={() => setView('join_class')}
-                            className="w-full gradient-bg text-white font-bold text-xl px-8 py-4 rounded-full hover:shadow-2xl transform hover:scale-105 transition-all"
-                        >
-                            👨‍🎓 Join Class
-                        </button>
-                        <button
-                            onClick={() => setView('independent')}
-                            className="w-full bg-blue-600 text-white font-bold text-xl px-8 py-4 rounded-full hover:bg-blue-700 hover:shadow-xl transition-all"
-                        >
-                            🎲 Independent Room
-                        </button>
-                        <div className="pt-6 border-t border-gray-200 mt-6">
-                            <button
-                                onClick={() => setView('instructor_pin')}
-                                className="w-full bg-gray-100 text-gray-700 font-bold text-lg px-8 py-3 rounded-full hover:bg-purple-100 hover:text-purple-700 transition-all"
-                            >
-                                👨‍🏫 Instructor Access
-                            </button>
+            <Shell
+                title="Multiplayer lobby"
+                subtitle="Join a classroom tournament, start an independent 4-player room, or open verified instructor controls"
+                backTarget="exit"
+            >
+                <div className="space-y-2.5">
+                    <button
+                        type="button"
+                        onClick={() => setView('join_class')}
+                        className="w-full p-4 rounded-xl bg-[#C84B24] hover:bg-[#A93D1B] text-white text-left flex items-center justify-between active:scale-[0.98] transition-[background-color,transform] duration-150"
+                    >
+                        <div className="flex items-center gap-3">
+                            <Icon name="graduationCap" size={18} />
+                            <div>
+                                <p className="text-sm font-medium">Join classroom tournament</p>
+                                <p className="text-xs text-white/80">Enter your instructor's class code</p>
+                            </div>
                         </div>
-                    </div>
+                        <Icon name="arrowRight" size={16} />
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setView('independent')}
+                        className="w-full p-4 rounded-xl bg-[#1C1B18] hover:bg-[#32302B] text-[#F4F1EA] text-left flex items-center justify-between active:scale-[0.98] transition-[background-color,transform] duration-150"
+                    >
+                        <div className="flex items-center gap-3">
+                            <Icon name="users" size={18} />
+                            <div>
+                                <p className="text-sm font-medium">Independent room</p>
+                                <p className="text-xs text-[#A69F93]">Create or join a private 4-player game</p>
+                            </div>
+                        </div>
+                        <Icon name="arrowRight" size={16} />
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setView(hasValidAdminSession ? 'create_class' : 'instructor_pin')}
+                        className="w-full p-4 rounded-xl bg-[#EBE5D9] hover:bg-[#DFD7C8] text-[#1C1B18] text-left flex items-center justify-between transition-colors"
+                    >
+                        <div className="flex items-center gap-3">
+                            <Icon name="shield" size={18} className="text-[#57524A]" />
+                            <div>
+                                <p className="text-sm font-medium flex items-center gap-2">
+                                    <span>Instructor access</span>
+                                    {hasValidAdminSession && (
+                                        <span className="stamp-badge text-[10px] px-1.5 py-0.5 rounded bg-[#E8F5EE] text-[#1E7E4E]">
+                                            Verified
+                                        </span>
+                                    )}
+                                </p>
+                                <p className="text-xs text-[#7A746A]">Generate class teams, pause rounds &amp; export leaderboard</p>
+                            </div>
+                        </div>
+                        <Icon name="arrowRight" size={16} className="text-[#57524A]" />
+                    </button>
                 </div>
-            </div>
+            </Shell>
         );
     }
 
     if (view === 'join_class') {
         return (
-            <div className="min-h-screen gradient-bg flex items-center justify-center p-6">
-                <div className="bg-white rounded-3xl card-shadow p-10 max-w-lg w-full text-center">
-                    <h2 className="text-3xl font-bold text-gray-800 mb-6">Join Class</h2>
-                    <p className="text-gray-500 mb-6">Enter the class code provided by your instructor.</p>
+            <Shell
+                title="Join class"
+                subtitle="Enter the 6-character class code shared by your instructor"
+                backTarget="menu"
+            >
+                <div className="space-y-4">
                     <input
                         type="text"
                         value={classCode}
                         onChange={(e) => setClassCode(e.target.value.toUpperCase())}
-                        className="w-full bg-white border-2 border-gray-200 text-gray-800 rounded-lg px-4 py-4 text-center text-3xl font-mono tracking-widest focus:border-indigo-500 focus:outline-none mb-6"
+                        className="w-full rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/15 px-4 py-3.5 text-center font-mono text-2xl tracking-[0.2em] text-[#1C1B18]"
                         placeholder="CLASS1"
                         maxLength={6}
                     />
                     <button
+                        type="button"
                         onClick={() => {
-                            if (classCode.trim().length < 3) setError('Invalid code');
+                            if (classCode.trim().length < 3) setError('Enter a valid class code');
                             else onJoinClass(classCode.trim());
                         }}
-                        className="w-full bg-indigo-600 text-white font-bold text-xl px-8 py-4 rounded-full hover:bg-indigo-700 transition-all mb-2"
+                        className="w-full py-3 rounded-xl bg-[#C84B24] hover:bg-[#A93D1B] text-white font-medium text-sm transition-colors"
                     >
-                        Browse Teams
+                        Browse class teams
                     </button>
-                    {error && <p className="text-red-400 text-sm mb-4">{error}</p>}
-                    {renderBackButton()}
                 </div>
-            </div>
+            </Shell>
         );
     }
 
     if (view === 'independent') {
         return (
-            <div className="min-h-screen gradient-bg flex items-center justify-center p-6">
-                <div className="bg-white rounded-3xl card-shadow p-10 max-w-lg w-full text-center">
-                    <h2 className="text-2xl font-bold text-gray-800 mb-6">Independent Room</h2>
-                    <div className="space-y-4">
-                        <button
-                            onClick={() => setView('create_indep')}
-                            className="w-full bg-blue-600 text-white font-bold text-xl px-8 py-4 rounded-full hover:bg-blue-700 transition-all"
-                        >
-                            Create New Room
-                        </button>
-                        <button
-                            onClick={() => setView('join_indep')}
-                            className="w-full bg-green-600 text-white font-bold text-xl px-8 py-4 rounded-full hover:bg-green-700 transition-all"
-                        >
-                            Join Existing Room
-                        </button>
-                    </div>
-                    {renderBackButton()}
+            <Shell
+                title="Independent room"
+                subtitle="Play with 4 teammates outside of an instructor tournament"
+                backTarget="menu"
+            >
+                <div className="space-y-3">
+                    <button
+                        type="button"
+                        onClick={() => setView('create_indep')}
+                        className="w-full py-3.5 px-4 rounded-xl bg-[#C84B24] hover:bg-[#A93D1B] text-white font-medium text-sm transition-colors"
+                    >
+                        Create new room
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setView('join_indep')}
+                        className="w-full py-3.5 px-4 rounded-xl bg-[#1C1B18] hover:bg-[#32302B] text-[#F4F1EA] font-medium text-sm transition-colors"
+                    >
+                        Join existing room
+                    </button>
                 </div>
-            </div>
+            </Shell>
         );
     }
 
-    // -- Independent Create / Join Views (Preserved from old implementation) --
     if (view === 'create_indep') {
         return (
-            <div className="min-h-screen gradient-bg flex items-center justify-center p-6">
-                <div className="bg-white rounded-3xl card-shadow p-10 max-w-lg w-full">
-                    <h2 className="text-2xl font-bold text-gray-800 mb-6 text-center">Create Room</h2>
-                    <div className="space-y-4">
-                        <div>
-                            <label className="block text-gray-700 font-medium mb-1 text-sm">Your Name</label>
-                            <input
-                                type="text"
-                                value={name}
-                                onChange={(e) => setName(e.target.value)}
-                                className="w-full bg-white border-2 border-gray-200 text-gray-800 rounded-lg px-4 py-3 mb-2 focus:border-blue-500 focus:outline-none"
-                                placeholder="Your name"
-                                maxLength={20}
-                            />
-                        </div>
-                        {renderRoleSelector()}
-                        {error && <p className="text-red-400 text-sm text-center">{error}</p>}
-                        <button
-                            onClick={handleCreateIndependent}
-                            disabled={loading}
-                            className={`w-full font-bold text-xl px-8 py-4 rounded-full transition-all ${loading ? 'bg-gray-200 text-gray-500 cursor-not-allowed' : 'bg-blue-600 text-white hover:bg-blue-700'}`}
-                        >
-                            {loading ? 'Creating...' : 'Create & Join Room'}
-                        </button>
-                        {renderBackButton('independent')}
+            <Shell
+                title="Create room"
+                subtitle="Pick campaign rules and your starting department"
+                backTarget="independent"
+            >
+                <div className="space-y-4">
+                    <div>
+                        <label className="block text-xs font-medium text-[#57524A] mb-1.5">Your name</label>
+                        <input
+                            type="text"
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                            className="w-full rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/15 px-3.5 py-2.5 text-sm text-[#1C1B18]"
+                            placeholder="Enter your name"
+                            maxLength={20}
+                        />
                     </div>
+                    <CampaignRuleControls />
+                    <RoleSelector />
+                    <button
+                        type="button"
+                        onClick={handleCreateIndependent}
+                        disabled={loading}
+                        className={`w-full py-3 rounded-xl font-medium text-sm transition-colors ${
+                            loading ? 'bg-[#DFD7C8] text-[#7A746A] cursor-not-allowed' : 'bg-[#C84B24] hover:bg-[#A93D1B] text-white'
+                        }`}
+                    >
+                        {loading ? 'Creating room...' : 'Create and enter waiting room'}
+                    </button>
                 </div>
-            </div>
+            </Shell>
         );
     }
 
     if (view === 'join_indep') {
         return (
-            <div className="min-h-screen gradient-bg flex items-center justify-center p-6">
-                <div className="bg-white rounded-3xl card-shadow p-10 max-w-lg w-full">
-                    <h2 className="text-2xl font-bold text-gray-800 mb-6 text-center">Join Room</h2>
-                    <div className="space-y-4">
+            <Shell
+                title="Join room"
+                subtitle="Enter the room code and choose an open department"
+                backTarget="independent"
+            >
+                <div className="space-y-4">
+                    <div>
+                        <label className="block text-xs font-medium text-[#57524A] mb-1.5">Room code</label>
                         <input
                             type="text"
                             value={roomCode}
                             onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
-                            className="w-full bg-white border-2 border-gray-200 text-gray-800 rounded-lg px-4 py-3 text-center text-2xl font-mono tracking-widest mb-2 focus:border-blue-500 focus:outline-none"
-                            placeholder="CODE"
+                            className="w-full rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/15 px-4 py-2.5 text-center font-mono text-xl tracking-[0.2em] text-[#1C1B18]"
+                            placeholder="ABCD12"
                             maxLength={6}
                         />
+                    </div>
+                    <div>
+                        <label className="block text-xs font-medium text-[#57524A] mb-1.5">Your name</label>
                         <input
                             type="text"
                             value={name}
                             onChange={(e) => setName(e.target.value)}
-                            className="w-full bg-white border-2 border-gray-200 text-gray-800 rounded-lg px-4 py-3 mb-2 focus:border-blue-500 focus:outline-none"
-                            placeholder="Your Name"
+                            className="w-full rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/15 px-3.5 py-2.5 text-sm text-[#1C1B18]"
+                            placeholder="Enter your name"
                             maxLength={20}
                         />
-                        {renderRoleSelector()}
-                        {error && <p className="text-red-400 text-sm text-center">{error}</p>}
-                        <button
-                            onClick={handleJoinIndependent}
-                            disabled={loading}
-                            className={`w-full font-bold text-xl px-8 py-4 rounded-full transition-all ${loading ? 'bg-gray-200 text-gray-500 cursor-not-allowed' : 'bg-green-600 text-white hover:bg-green-700'}`}
-                        >
-                            {loading ? 'Joining...' : 'Join Room'}
-                        </button>
-                        {renderBackButton('independent')}
                     </div>
+                    <RoleSelector />
+                    <button
+                        type="button"
+                        onClick={handleJoinIndependent}
+                        disabled={loading}
+                        className={`w-full py-3 rounded-xl font-medium text-sm transition-colors ${
+                            loading ? 'bg-[#DFD7C8] text-[#7A746A] cursor-not-allowed' : 'bg-[#C84B24] hover:bg-[#A93D1B] text-white'
+                        }`}
+                    >
+                        {loading ? 'Joining...' : 'Join room'}
+                    </button>
                 </div>
-            </div>
+            </Shell>
         );
     }
 
-    // -- Instructor Views --
     if (view === 'instructor_pin') {
         return (
-            <div className="min-h-screen gradient-bg flex items-center justify-center p-6">
-                <div className="bg-white rounded-3xl card-shadow p-10 max-w-lg w-full text-center">
-                    <h2 className="text-2xl font-bold text-gray-800 mb-6">Instructor Access</h2>
+            <Shell
+                title="Instructor verification"
+                subtitle="Protected by rate-limited server verification and 4-hour signed session tokens"
+                backTarget="menu"
+            >
+                <div className="space-y-4">
                     <input
                         type="password"
                         value={pin}
                         onChange={(e) => setPin(e.target.value)}
-                        className="w-full bg-white border-2 border-gray-200 text-gray-800 rounded-lg px-4 py-3 text-center text-2xl tracking-widest mb-6 focus:border-purple-500 focus:outline-none"
+                        onKeyDown={(e) => e.key === 'Enter' && handleVerifyPin()}
+                        className="w-full rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/15 px-4 py-3 text-center font-mono text-xl tracking-[0.2em] text-[#1C1B18]"
                         placeholder="PIN"
                     />
                     <button
+                        type="button"
                         onClick={handleVerifyPin}
                         disabled={loading}
-                        className={`w-full font-bold text-xl px-8 py-4 rounded-full transition-all mb-2 ${loading ? 'bg-gray-200 text-gray-500 cursor-not-allowed' : 'bg-purple-600 text-white hover:bg-purple-700'}`}
+                        className={`w-full py-3 rounded-xl font-medium text-sm transition-colors ${
+                            loading ? 'bg-[#DFD7C8] text-[#7A746A] cursor-not-allowed' : 'bg-[#1C1B18] hover:bg-[#32302B] text-white'
+                        }`}
                     >
-                        {loading ? 'Verifying...' : 'Verify'}
+                        {loading ? 'Verifying...' : 'Verify and issue admin session'}
                     </button>
-                    {error && <p className="text-red-400 text-sm mb-4">{error}</p>}
-                    {renderBackButton()}
                 </div>
-            </div>
+            </Shell>
         );
     }
 
     if (view === 'create_class') {
         return (
-            <div className="min-h-screen gradient-bg flex items-center justify-center p-6">
-                <div className="bg-white rounded-3xl card-shadow p-10 max-w-lg w-full">
-                    <h2 className="text-2xl font-bold text-gray-800 mb-6 text-center">Create Tournament Class</h2>
-                    <div className="space-y-4">
+            <Shell
+                title="Instructor tournament hub"
+                subtitle="Launch a new seeded classroom tournament or reconnect to an active class"
+                backTarget="menu"
+            >
+                <div className="space-y-5">
+                    <div className="space-y-3.5">
                         <div>
-                            <label className="block text-gray-700 font-medium mb-1 text-sm">Instructor Name</label>
+                            <label className="block text-xs font-medium text-[#57524A] mb-1.5">Instructor name</label>
                             <input
                                 type="text"
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
-                                className="w-full bg-white border-2 border-gray-200 text-gray-800 rounded-lg px-4 py-3 focus:border-purple-500 focus:outline-none"
-                                placeholder="Prof. Smith"
+                                className="w-full rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/15 px-3.5 py-2.5 text-sm text-[#1C1B18]"
+                                placeholder="Prof. Yilmaz"
                                 maxLength={20}
                             />
                         </div>
                         <div>
-                            <label className="block text-gray-700 font-medium mb-1 text-sm">Number of Teams (Max 40)</label>
+                            <label className="block text-xs font-medium text-[#57524A] mb-1.5">Number of teams (1–40)</label>
                             <input
                                 type="number"
                                 min="1"
                                 max="40"
                                 value={numTeams}
                                 onChange={(e) => setNumTeams(e.target.value)}
-                                className="w-full bg-white border-2 border-gray-200 text-gray-800 rounded-lg px-4 py-3 focus:border-purple-500 focus:outline-none"
+                                className="w-full rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/15 px-3.5 py-2.5 font-mono text-sm text-[#1C1B18]"
                             />
-                            <p className="text-xs text-gray-500 mt-1">Pre-generates isolated game sessions for students to join.</p>
                         </div>
-                        {error && <p className="text-red-400 text-sm text-center">{error}</p>}
+                        <CampaignRuleControls />
                         <button
+                            type="button"
                             onClick={handleCreateClass}
                             disabled={loading}
-                            className={`w-full font-bold text-xl px-8 py-4 rounded-full transition-all ${loading ? 'bg-gray-200 text-gray-500 cursor-not-allowed' : 'bg-purple-600 text-white hover:bg-purple-700'}`}
+                            className={`w-full py-3 rounded-xl font-medium text-sm transition-colors ${
+                                loading ? 'bg-[#DFD7C8] text-[#7A746A] cursor-not-allowed' : 'bg-[#C84B24] hover:bg-[#A93D1B] text-white'
+                            }`}
                         >
-                            {loading ? 'Creating...' : 'Create Class'}
+                            {loading ? 'Generating class...' : 'Create class tournament'}
                         </button>
-                        {renderBackButton()}
+                    </div>
+
+                    <div className="pt-4 border-t border-[#1C1B18]/10 space-y-2.5">
+                        <label className="block text-xs font-medium text-[#57524A]">
+                            Reconnect to an existing class
+                        </label>
+                        <div className="flex gap-2">
+                            <input
+                                type="text"
+                                value={existingClassCode}
+                                onChange={(e) => setExistingClassCode(e.target.value.toUpperCase())}
+                                className="flex-1 rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/15 px-3.5 py-2 font-mono text-sm tracking-widest text-[#1C1B18]"
+                                placeholder="CLASS1"
+                                maxLength={6}
+                            />
+                            <button
+                                type="button"
+                                onClick={handleReconnectClass}
+                                disabled={loading}
+                                className="px-4 py-2 rounded-xl bg-[#1C1B18] hover:bg-[#32302B] text-white text-xs font-medium shrink-0"
+                            >
+                                Open panel
+                            </button>
+                        </div>
                     </div>
                 </div>
-            </div>
+            </Shell>
         );
     }
 
