@@ -11,7 +11,7 @@ The **Production Module** puts the student in the role of **Production Planner**
 ## Round Flow
 
 ```
-HomeScreen → ProductionScreen → ResultsScreen → HomeScreen (repeat 6 rounds) → FinalSummary
+HomeScreen → ProductionScreen → ResultsScreen → HomeScreen (repeat 20 rounds by default) → FinalSummary
 ```
 
 1. **View System Data** — Current demand, saved goal executing now, capacity, and inventory levels
@@ -133,38 +133,36 @@ Efficiency = 0.882 - 0.02 = 0.862 = 86.2%
 
 ### 4. Cost Calculation
 
-Three cost components are summed for total production cost each round.
+Three cost components are summed for total production cost each round. Raw materials are paid for by Purchasing when ordered, and do not incur additional material costs during production.
 
 ```
-Material Cost    = (Boxes Needed × Box Cost) + (Labels Needed × Label Cost)
 Conversion Cost  = Actual Production × Conversion Cost Rate × Crisis Multiplier
+Holding Cost     = Finished Products × Finished Goods Holding Cost Rate
 Investment Cost  = Selected Capacity Investment Cost
 ────────────────────────────────────────────────────────────
-Total Cost       = Material + Conversion + Investment
+Total Cost       = Conversion + Holding + Investment
 ```
 
 **Parameters:**
-- Box Cost: ₺20/unit
-- Label Cost: ₺5/unit
-- Conversion Cost: ₺15/unit
+- Conversion Cost: ₺12/unit
+- Finished Goods Holding Cost Rate: ₺2.20/unit/round
 - Crisis multiplier: 1.0 (normal) or 1.5 (Label Printing Failure)
 
 **Code (in `app.js`):**
 ```javascript
-const materialCost = (mrp.boxesNeeded * GAME_CONFIG.boxCost + 
-                      mrp.labelsNeeded * GAME_CONFIG.labelCost);
 const conversionCost = (actualProduction * GAME_CONFIG.conversionCost * costMultiplier);
-const investmentCost = capacityInvestment.cost;
-const totalCost = materialCost + conversionCost + investmentCost;
+const holdingCost = gameState.inventory.finishedProducts * holdingRate;
+const investmentCostVal = selectedInvestment.cost;
+const totalCost = conversionCost + holdingCost + investmentCostVal;
 ```
 
 **Example:**
 ```
-Boxes needed = 400, Labels needed = 400, Actual production = 882
-Material:   (400 × 20) + (400 × 5) = 8,000 + 2,000 = ₺10,000
-Conversion: 882 × 15 × 1.0 = ₺13,230
+Actual production = 882, Finished products in warehouse = 2500
+Conversion: 882 × 12 × 1.0 = ₺10,584
+Holding:    2500 × 2.20 = ₺5,500
 Investment: ₺0 (no investment)
-Total:      ₺23,230
+Total:      ₺16,084
 ```
 
 ---
@@ -223,21 +221,19 @@ Total Scrap        = Σ(scrap per round)
 
 ```javascript
 GAME_CONFIG = {
-    totalTurns: 6,
+    totalTurns: 20,
     baseCapacity: 1000,
-    boxCost: 20,          // ₺20 per box
-    labelCost: 5,         // ₺5 per label
-    conversionCost: 15,   // ₺15 per produced unit
+    conversionCost: 12,                  // ₺12 per produced unit
     scrapProbability: 0.05,
-    scrapAmount: 0.02,    // 2% normal scrap rate
-    holdingCost: 2
+    scrapAmount: 0.02,                   // 2% normal scrap rate
+    holdingCostFinishedProduct: 2.20     // ₺2.20 per finished product per round
 }
 ```
 
 **Starting Inventory:**
-- Boxes: 500 units
-- Labels: 500 units
-- Finished Products: 200 units
+- Boxes: 2,000 units
+- Labels: 2,000 units
+- Finished Products: 2,500 units
 
 ---
 

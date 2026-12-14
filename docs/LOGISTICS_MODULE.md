@@ -17,10 +17,10 @@ HomeScreen → LogisticsScreen → Submit Logistics Plan → HomeScreen
 ```
 
 1. **Select Customers** — Click map markers or customer list to toggle selection
-2. **Set Vehicle Parameters** — Capacity (600–2000 units) and speed (40–100 km/h)
-3. **View Route** — SVG map draws route connecting selected customers in order
-4. **Analyze Costs** — Distance-based cost calculation updates in real-time
-5. **Monitor Efficiency** — KPI compares player cost to estimated optimal cost
+2. Deploy Fleet — Deploy vehicles from the garage (start with 1 Big Truck, 1 Small Truck; buy more if needed)
+3. Select Customers & Speed — Route vehicles to selected customers, check route time limit (40-hour limit), adjust speed (40-100 km/h)
+4. Analyze Costs — Real-time cost calculation based on truck base cost, distance per-km cost, and speed multiplier
+5. Monitor Efficiency — KPI compares deployed fleet cost against the theoretical minimum cost
 
 ---
 
@@ -68,24 +68,25 @@ Distance = √(225 + 625) × 10 = √850 × 10 = 29.15 × 10 = 291.5 km
 A linear cost model combining a fixed base cost with a per-kilometer variable cost.
 
 ```
-Transportation Cost = Base Cost + (Total Distance × Cost per km)
+Transportation Cost = Sum of (Base Cost + (Distance × Cost per km × Speed Factor)) for all deployed trucks
 
 Where:
-  Base Cost = $5,000 (fixed, regardless of distance)
-  Cost per km = $25
+  Small Truck: Base Cost = ₺1,000, Cost per km = ₺2.50, Capacity = 500 units, Max Stops = 4
+  Big Truck:   Base Cost = ₺2,500, Cost per km = ₺5.00, Capacity = 1,100 units, Max Stops = 8
+  Speed Factor = 1 + (Speed - 70) * 0.01  (where Speed is between 40 and 100 km/h)
 ```
 
 **Code:**
 ```javascript
-const BASE_COST = 5000;
-const COST_PER_KM = 25;
-const calculatedTransportCost = BASE_COST + (totalRouteDistance * COST_PER_KM);
+const speedFactor = 1 + (speed - 70) * 0.01;
+const cost = specs.baseCost + (distance * specs.costPerKm * speedFactor);
 ```
 
 **Example:**
 ```
-Route distance = 752.5 km
-Cost = $5,000 + (752.5 × $25) = $5,000 + $18,812.50 = $23,812.50
+Deploy 1 Small Truck for 300 km route at 80 km/h:
+Speed Factor = 1 + (80 - 70) * 0.01 = 1.10
+Route Cost = 1,000 + (300 × 2.50 × 1.10) = 1,000 + 825 = ₺1,825
 ```
 
 ---
@@ -151,26 +152,19 @@ Ratio = 1370 / 1200 = 1.142 → Red (14.2% over)
 
 ### 5. Logistics Efficiency KPI
 
-The primary performance metric. Compares the player's route cost against an estimated minimum cost.
+The primary performance metric. Compares the total cost of the deployed fleet against a theoretical minimum baseline cost of shipping.
 
 ```
-Estimated Minimum Cost = Base Cost + (Total Distance × 0.7 × Cost per km)
-Player Cost = Base Cost + (Total Distance × Cost per km)
-
-Efficiency = min(1.0, Estimated Minimum Cost / Player Cost)
+Theoretical Minimum Cost = (Total Units Delivered / 2,000) × ₺15,000
+Logistics Efficiency = min(1.0, Theoretical Minimum Cost / Deployed Fleet Cost)
 ```
 
-The 0.7 factor assumes an optimal route would be 30% shorter than the player's current route order (a heuristic approximation of the TSP optimal solution).
+The theoretical minimum cost assumes an ideal routing optimization rate of ₺7.50 per delivered unit.
 
 **Code:**
 ```javascript
-const estimatedMinimumCost = selectedCustomers.length > 1 
-    ? (BASE_COST + (totalRouteDistance * 0.7 * COST_PER_KM))
-    : BASE_COST;
-
-const efficiency = playerCost > 0 && selectedCustomers.length > 1 
-    ? Math.min(1, estimatedMinimumCost / playerCost) 
-    : null;
+const theoreticalMinCost = (totalUnitsDelivered / 2000) * 15000;
+const efficiency = totalFleetCost > 0 ? Math.min(1, theoreticalMinCost / totalFleetCost) : null;
 ```
 
 **Efficiency interpretation:**
@@ -179,31 +173,23 @@ const efficiency = playerCost > 0 && selectedCustomers.length > 1
 |-------|---------|
 | 🟢 ≥90% | Excellent route planning |
 | 🟡 70–89% | Good, room for improvement |
-| 🔴 <70% | Suboptimal route — try reordering |
+| 🔴 <70% | Suboptimal route — try reordering or using better trucks |
 
 **Example:**
 ```
-Route distance = 752.5 km
-Player Cost = $5,000 + (752.5 × $25) = $23,812.50
-Minimum Cost = $5,000 + (752.5 × 0.7 × $25) = $18,168.75
-Efficiency = $18,168.75 / $23,812.50 = 0.763 = 76.3%
+Total Delivered = 1,200 units, Deployed Fleet Cost = ₺10,500
+Theoretical Minimum Cost = (1,200 / 2,000) × 15,000 = ₺9,000
+Efficiency = 9,000 / 10,500 = 0.857 = 85.7%
 ```
 
 ---
 
 ## Customer Data
 
-Fixed customer locations with predetermined demands (used only by Logistics module).
-
-| Customer | Demand | X | Y | Description |
-|----------|--------|---|---|-------------|
-| M001 | 600 units | 10 | 40 | High demand, far west |
-| M002 | 350 units | 25 | 65 | Medium demand, southwest |
-| M003 | 420 units | 55 | 30 | Medium demand, central north |
-| M004 | 280 units | 70 | 55 | Low demand, east-central |
-| M005 | 500 units | 85 | 20 | High demand, far east |
-
-**Total demand (all 5):** 2,150 units
+Fixed customer locations (20 major Turkish cities) with dynamic round-by-round demands generated based on the Sales forecast:
+- **Major Hubs:** Istanbul, Ankara, Izmir, Antalya, Bursa, Adana, Konya, Gaziantep, Kayseri, Samsun, Trabzon, Erzurum, Van, Diyarbakir, Urfa, Mersin, Malatya, Eskisehir, Denizli, Maras.
+- Each round, a subset of 12 to 17 cities has active customer demands summing to the active forecast.
+- **Depot Location:** Company Base is located at grid coordinates `x: 11, y: 12`.
 
 ---
 
@@ -226,12 +212,15 @@ The `TurkeyMap` component renders an interactive SVG:
 
 ---
 
-## Vehicle Parameters
+## Deployed Fleet Parameters
 
-| Parameter | Range | Default | Purpose |
-|-----------|-------|---------|---------|
-| **Capacity** | 600–2,000 units | 1,200 | Constrains how much demand can be served |
-| **Speed** | 40–100 km/h | 70 km/h | Affects travel time estimation |
+| Truck Type | Capacity | Max Stops | Base Cost | Cost per Km | Purchase Cost |
+|------------|----------|-----------|-----------|-------------|---------------|
+| **Small Truck** | 500 units | 4 stops | ₺1,000 | ₺2.50 | ₺8,000 |
+| **Big Truck** | 1,100 units | 8 stops | ₺2,500 | ₺5.00 | ₺18,000 |
+
+- **Time Constraint:** Each route must be completed within **40 hours** (estimated as `distance / speed`). Speed can be set from 40 to 100 km/h. High speed increases transit cost via the speed factor.
+- **Depot Legs:** Deployed routes are round trips, starting and ending at the company base (depot).
 
 ---
 

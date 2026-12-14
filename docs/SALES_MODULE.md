@@ -96,7 +96,7 @@ Where:
   MarketGrowthRate = 0.005
   RandomFactor = 1 ± effective variability
   Effective variability = max(0.05, 0.15 - investment reduction)
-  StrategyDemandMultiplier = multiplier from the active strategy
+  StrategyDemandMultiplier = multiplier from the active strategy (1.00 standard, 1.08 basic, 1.15 premium)
 ```
 
 **Code:**
@@ -156,53 +156,37 @@ Accuracy = 1 - (100 / 1700) = 1 - 0.0588 = 0.9412 = 94.12%
 Revenue depends on actual demand and the pricing strategy selected.
 
 ```
-Unit Price = Base Price × Price Multiplier
-Revenue = D_actual × Unit Price
-
-Where:
-  Base Price = ₺25
+  Base Price = ₺59
   Price Multiplier depends on pricing strategy
-```
 
 **Pricing Strategy Options:**
 
-| Strategy | Price Multiplier | Demand Impact | Effect |
-|----------|-----------------|---------------|--------|
-| Discount (-10%) | 0.90 | +8% demand | More volume, less per unit |
-| Standard | 1.00 | 0% | No change |
-| Premium (+15%) | 1.15 | -5% demand | Less volume, more per unit |
+| Strategy | Price Multiplier | Demand Impact | Unit Price | Effect |
+|----------|-----------------|---------------|------------|--------|
+| Standard (No Strategy) | 1.00 | 0% | ₺59.00 | Standard price |
+| Discount (Basic Strategy) | 0.90 | +8% | ₺53.10 | +8% demand boost, 10% discount |
+| Premium (Premium Strategy) | 1.15 | +15% | ₺67.85 | +15% demand boost, 15% premium price |
 
 **Example:**
 ```
 Actual demand = 1700, Strategy = Premium
-Unit Price = 25 × 1.15 = ₺28.75
-Revenue = 1700 × 28.75 = ₺48,875
+Unit Price = 59 × 1.15 = 67.85
+Revenue = 1700 × 67.85 = ₺115,345
 ```
 
 ---
 
 ### 6. Strategic Decision Costs
 
-The player makes 4 strategic decisions, each with a cost. The total strategic cost is subtracted from profit.
-
-```
-Total Strategic Cost = Σ (cost of each selected option)
-```
+The player makes a single overall Market Strategy decision for the next round. The cost of the selected strategy is paid upfront.
 
 **Strategic Decision Options:**
 
-| Category | Option | Cost | Effect |
-|----------|--------|------|--------|
-| **Marketing** | No Investment | ₺0 | No demand change |
-| | Basic Campaign | ₺5,000 | +5% demand boost |
-| | Premium Campaign | ₺15,000 | +12% demand boost |
-| **Pricing** | Discount (-10%) | ₺0 | +8% demand, -10% price |
-| | Standard | ₺0 | No change |
-| | Premium (+15%) | ₺0 | -5% demand, +15% price |
-| **Logistics Incentive** | No Incentive | ₺0 | No change |
-| | Performance Bonus | ₺3,000 | +10% logistics efficiency (display) |
-| **Quality Investment** | No Investment | ₺0 | Normal scrap rate |
-| | Quality Audit | ₺2,000 | -2% production scrap (display) |
+| Strategy Option | Cost | Demand Impact | Price Multiplier | Other department impacts |
+|-----------------|------|---------------|------------------|--------------------------|
+| **No Strategy** | ₺0 | 0% | 1.00 | None |
+| **Discount (Basic)** | ₺5,000 | +8% | 0.90 | +5% logistics efficiency, -1% production scrap |
+| **Premium** | ₺15,000 | +15% | 1.15 | +10% logistics efficiency, -2% production scrap |
 
 ---
 
@@ -211,14 +195,21 @@ Total Strategic Cost = Σ (cost of each selected option)
 ```javascript
 SALES_CONFIG = {
     initialDemandHistory: [
-        { turn: -2, demand: 1500 },
-        { turn: -1, demand: 1650 },
+        { turn: -9, demand: 1100 },
+        { turn: -8, demand: 1150 },
+        { turn: -7, demand: 1220 },
+        { turn: -6, demand: 1280 },
+        { turn: -5, demand: 1350 },
+        { turn: -4, demand: 1410 },
+        { turn: -3, demand: 1490 },
+        { turn: -2, demand: 1580 },
+        { turn: -1, demand: 1680 },
         { turn:  0, demand: 1800 }
     ],
     demandVariability: 0.15,  // ±15% randomness
-    smoothingAlpha: 0.3,      // Exponential smoothing constant
-    basePrice: 25,            // ₺25 per unit
-    marketGrowthRate: 0.05    // 5% market growth per round
+    smoothingAlpha: 0.3,      // Exponential smoothing constant (adjustable 0.1 to 1.0)
+    basePrice: 59,            // ₺59 per unit
+    marketGrowthRate: 0.005   // 0.5% market growth per round
 }
 ```
 

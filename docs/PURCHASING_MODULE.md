@@ -52,14 +52,14 @@ EOQ = √((2 × Demand × Ordering Cost) / Holding Cost)
 
 Where:
   Demand = Production's saved material requirement
-  Ordering Cost = ₺100 (fixed per order)
-  Holding Cost = ₺2 per unit per round
+  Ordering Cost = ₺1,000 (fixed per order)
+  Holding Cost = ₺1.00 per box or ₺0.80 per label per round
 ```
 
 **Code:**
 ```javascript
-calculateEOQ: (demand) => {
-    return Math.round(Math.sqrt((2 * demand * 100) / 2));
+calculateEOQ: (demand, holdingCost) => {
+    return Math.round(Math.sqrt((2 * demand * 1000) / holdingCost));
 }
 ```
 
@@ -73,13 +73,11 @@ EOQ = √((2 × 1200 × 100) / 2) = √120,000 = 346 units
 
 ### 3. Order Cost Calculation
 
-Each material order has a unit cost (from the supplier) plus a fixed ordering cost.
-
-```
-Order Cost = (Quantity × Unit Price) + Ordering Cost
+Order Cost = (Quantity × Unit Price × (1 - Bulk Discount)) + Ordering Cost
 
 Where:
-  Ordering Cost = ₺100 (per material ordered)
+  Ordering Cost = ₺1,000 (per material ordered)
+  Bulk Discount = Discount rate from supplier discount tiers (if quantity threshold reached)
 ```
 
 **Total cost before discount:**
@@ -116,11 +114,13 @@ const finalTotalCost = rawTotalCost - discount;
 
 **Example:**
 ```
-Box order: 400 from Alpha (₺10/unit)  → (400 × 10) + 100 = ₺4,100
-Label order: 400 from Alpha (₺5/unit) → (400 × 5) + 100  = ₺2,100
-Raw Total = ₺6,200
-Same supplier discount (10%) = ₺620
-Final Cost = ₺5,580
+Box order: 1500 from Beta Materials (₺9/unit base, 5% bulk discount)  
+   -> (1500 × 9 × 0.95) + 1000 = 12,825 + 1000 = ₺13,825
+Label order: 1500 from Beta Materials (₺4.50/unit base, 5% bulk discount) 
+   -> (1500 × 4.50 × 0.95) + 1000 = 6,412.50 + 1000 = ₺7,412.50
+Raw Total = ₺21,237.50
+Same supplier discount (10% because both from Beta) = ₺2,123.75
+Final Cost = ₺19,113.75
 ```
 
 ---
@@ -160,10 +160,10 @@ Total Storage Cost = Holding Cost + Overflow Penalty
 **Warehouse Upgrades:**
 Players can permanently increase their warehouse capacity and lower their holding cost rate by investing in upgrades.
 
-| Upgrade Type | Cost | Capacity Boost | Cost Reduction | Construction Time |
+| Upgrade Type | Cost | Capacity Boost | Holding Cost Reduction | Construction Time |
 |--------------|------|----------------|----------------|-------------------|
-| Normal Upgrade | ₺2,500 | +25% | -10% | 3 Turns |
-| Large Upgrade | ₺6,000 | +50% | -20% | 5 Turns |
+| Normal Upgrade | ₺2,500 | +20% | -5% | 2 Turns |
+| Large Upgrade | ₺6,000 | +40% | -10% | 4 Turns |
 
 - Construction starts immediately and costs are paid upfront.
 - Only **one** upgrade can be constructed at a time.
@@ -183,12 +183,11 @@ Shortage = max(0, Requirement - Available by Target)
 
 ## Supplier Data
 
-| Supplier | Box Price | Label Price | Box Lead Time | Label Lead Time |
-|----------|-----------|-------------|---------------|-----------------|
-| **Alpha Supplies** | ₺10 | ₺6 | 1 round | 2 rounds |
-| **Beta Materials** | ₺9 | ₺4 | 2 rounds | 1 round |
-| **Gamma Corp** | ₺13 | ₺3 | 1 round | 3 rounds |
-| **Delta Traders** | ₺8 | ₺5 | 3 rounds | 3 rounds |
+| Supplier | Box Price | Label Price | Lead Time | Bulk Discount Tiers |
+|----------|-----------|-------------|-----------|---------------------|
+| **Alpha Supplies** | ₺11.00 | ₺5.50 | 1 round | None |
+| **Beta Materials** | ₺9.00 | ₺4.50 | 2 rounds | 5% off at 1500+ units, 10% off at 3000+ units |
+| **Delta Traders** | ₺7.00 | ₺3.50 | 3 rounds | 15% off at 4000+ units |
 
 **Trade-off:** Cheaper prices mean you have to wait longer. Alpha is fast for boxes but expensive, while Beta is fast for labels but expensive. Players must mix and match and plan multiple rounds ahead.
 
@@ -201,7 +200,7 @@ Shortage = max(0, Requirement - Available by Target)
 | # | Crisis Name | Effect | Game Impact |
 |---|-------------|--------|-------------|
 | 1 | **Supplier Strike** | +50% material prices | `finalTotalCost × 1.5` |
-| 2 | **Logistics Delay** | Expedited shipping required | `finalTotalCost + ₺100` (ordering cost multiplier) |
+| 2 | **Logistics Delay** | Expedited shipping required | `finalTotalCost + ₺500` flat charge |
 | 3 | **Quality Control Failure** | 20% of materials rejected | `effectiveQty × 0.8` |
 
 Crisis effects are applied **after** the player submits but **before** reliability checks (except for quantity-reducing crises, which override reliability).
@@ -224,17 +223,17 @@ If a player runs out of money, they can no longer make large material orders. Th
 
 ```javascript
 PURCHASING_CONFIG = {
-    orderingCost: 100,             // ₺100 fixed cost per order
-    holdingCostPerUnit: 3,         // Starts at ₺3/unit
-    overflowPenaltyPerUnit: 5,     // ₺5 extra per unit over capacity
-    calculateEOQ: (demand) => { ... }
+    orderingCost: 1000,             // ₺1000 fixed cost per order
+    holdingCostBox: 1.00,          // ₺1.00 per box per round
+    holdingCostLabel: 0.80,        // ₺0.80 per label per round
+    overflowPenaltyPerUnit: 5      // ₺5 extra per unit over capacity
 }
 ```
 
 **Starting State:**
-- Warehouse Capacity: 2000 units
-- Boxes: 500 units
-- Labels: 500 units
+- Warehouse Capacity: 4000 units
+- Boxes: 2000 units
+- Labels: 2000 units
 
 ---
 
