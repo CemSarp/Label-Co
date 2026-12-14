@@ -4,6 +4,8 @@
 
 Players take charge of a cardboard-box and adhesive-label manufacturer, steering company net worth from a starting capital of **₺100,000** across four tightly coupled departments — **Sales**, **Production**, **Purchasing**, and **Logistics** — across selectable **8, 12 (default), or 20-round** campaigns, either solo or in synchronized 4-player classroom teams.
 
+**Play Live:** [https://label-and-co-sim.vercel.app](https://label-and-co-sim.vercel.app) *(Solo, 4-Player Rooms, Classroom Tournaments & Live Leaderboard)*
+
 ![Label & Co. Mode Selection](docs/screenshots/01-mode-select.png)
 
 ---
@@ -127,7 +129,9 @@ node tests/workflow-planning.test.js
 
 ## Multiplayer & Vercel Deployment
 
-Solo mode runs completely client-side. To enable **4-Player Rooms**, **Classroom Tournaments**, and the **Instructor Admin Panel**, deploy to Vercel (or run `vercel dev`) with Firebase Firestore and an instructor PIN.
+The hosted production version is live at **[https://label-and-co-sim.vercel.app](https://label-and-co-sim.vercel.app)** with Cloud Firestore multiplayer and serverless instructor authentication enabled.
+
+Solo mode runs completely client-side. To self-host **4-Player Rooms**, **Classroom Tournaments**, and the **Instructor Admin Panel**, deploy to Vercel (or run `vercel dev`) with Firebase Firestore and an instructor PIN.
 
 ### Serverless Endpoints & Admin Security
 - `GET /api/runtime-config` — Serves public Firebase web configuration from environment variables (`Cache-Control: no-store`).
