@@ -108,8 +108,8 @@ All simulation parameters live in [`js/config/gameConfig.js`](js/config/gameConf
 The frontend uses a **zero-build architecture** (React 18, Tailwind CSS, and Babel Standalone loaded in the browser), so you can launch solo play immediately with any static HTTP server:
 
 ```bash
-git clone https://github.com/alimuratgultekin/graduating-project-simulation.git
-cd graduating-project-simulation
+git clone https://github.com/CemSarp/Label-Co.git
+cd Label-Co
 python3 -m http.server 8000
 ```
 
