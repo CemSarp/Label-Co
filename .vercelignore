@@ -1,0 +1,10 @@
+.git
+.ua
+docs
+tests
+*.md
+.env*
+.firebaserc
+firebase.json
+firestore.rules
+firestore.indexes.json

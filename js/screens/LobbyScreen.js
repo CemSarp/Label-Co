@@ -179,7 +179,7 @@ function LobbyScreen({
             });
     };
 
-    const Shell = ({ title, subtitle, backTarget, children }) => (
+    const renderShell = (title, subtitle, backTarget, children) => (
         <div className="min-h-screen board-grid-bg flex items-center justify-center p-6">
             <div className="surface-card rounded-2xl p-8 max-w-md w-full space-y-6 animate-enter">
                 <div className="flex items-center justify-between">
@@ -218,7 +218,7 @@ function LobbyScreen({
         </div>
     );
 
-    const CampaignRuleControls = () => (
+    const renderCampaignRuleControls = () => (
         <div className="p-3.5 rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/10 space-y-3 text-xs">
             <div className="flex items-center justify-between">
                 <span className="font-medium text-[#57524A]">Campaign length</span>
@@ -277,7 +277,7 @@ function LobbyScreen({
         </div>
     );
 
-    const RoleSelector = () => (
+    const renderRoleSelector = () => (
         <div>
             <p className="text-xs font-medium text-[#57524A] mb-2">Choose your department</p>
             <div className="grid grid-cols-2 gap-2.5">
@@ -310,12 +310,11 @@ function LobbyScreen({
     );
 
     if (view === 'menu') {
-        return (
-            <Shell
-                title="Multiplayer lobby"
-                subtitle="Join a classroom tournament, start an independent 4-player room, or open verified instructor controls"
-                backTarget="exit"
-            >
+        return renderShell(
+            'Multiplayer lobby',
+            'Join a classroom tournament, start an independent 4-player room, or open verified instructor controls',
+            'exit',
+            (
                 <div className="space-y-2.5">
                     <button
                         type="button"
@@ -369,17 +368,16 @@ function LobbyScreen({
                         <Icon name="arrowRight" size={16} className="text-[#57524A]" />
                     </button>
                 </div>
-            </Shell>
+            )
         );
     }
 
     if (view === 'join_class') {
-        return (
-            <Shell
-                title="Join class"
-                subtitle="Enter the 6-character class code shared by your instructor"
-                backTarget="menu"
-            >
+        return renderShell(
+            'Join class',
+            'Enter the 6-character class code shared by your instructor',
+            'menu',
+            (
                 <div className="space-y-4">
                     <input
                         type="text"
@@ -400,17 +398,16 @@ function LobbyScreen({
                         Browse class teams
                     </button>
                 </div>
-            </Shell>
+            )
         );
     }
 
     if (view === 'independent') {
-        return (
-            <Shell
-                title="Independent room"
-                subtitle="Play with 4 teammates outside of an instructor tournament"
-                backTarget="menu"
-            >
+        return renderShell(
+            'Independent room',
+            'Play with 4 teammates outside of an instructor tournament',
+            'menu',
+            (
                 <div className="space-y-3">
                     <button
                         type="button"
@@ -427,17 +424,16 @@ function LobbyScreen({
                         Join existing room
                     </button>
                 </div>
-            </Shell>
+            )
         );
     }
 
     if (view === 'create_indep') {
-        return (
-            <Shell
-                title="Create room"
-                subtitle="Pick campaign rules and your starting department"
-                backTarget="independent"
-            >
+        return renderShell(
+            'Create room',
+            'Pick campaign rules and your starting department',
+            'independent',
+            (
                 <div className="space-y-4">
                     <div>
                         <label className="block text-xs font-medium text-[#57524A] mb-1.5">Your name</label>
@@ -450,8 +446,8 @@ function LobbyScreen({
                             maxLength={20}
                         />
                     </div>
-                    <CampaignRuleControls />
-                    <RoleSelector />
+                    {renderCampaignRuleControls()}
+                    {renderRoleSelector()}
                     <button
                         type="button"
                         onClick={handleCreateIndependent}
@@ -463,17 +459,16 @@ function LobbyScreen({
                         {loading ? 'Creating room...' : 'Create and enter waiting room'}
                     </button>
                 </div>
-            </Shell>
+            )
         );
     }
 
     if (view === 'join_indep') {
-        return (
-            <Shell
-                title="Join room"
-                subtitle="Enter the room code and choose an open department"
-                backTarget="independent"
-            >
+        return renderShell(
+            'Join room',
+            'Enter the room code and choose an open department',
+            'independent',
+            (
                 <div className="space-y-4">
                     <div>
                         <label className="block text-xs font-medium text-[#57524A] mb-1.5">Room code</label>
@@ -497,7 +492,7 @@ function LobbyScreen({
                             maxLength={20}
                         />
                     </div>
-                    <RoleSelector />
+                    {renderRoleSelector()}
                     <button
                         type="button"
                         onClick={handleJoinIndependent}
@@ -509,17 +504,16 @@ function LobbyScreen({
                         {loading ? 'Joining...' : 'Join room'}
                     </button>
                 </div>
-            </Shell>
+            )
         );
     }
 
     if (view === 'instructor_pin') {
-        return (
-            <Shell
-                title="Instructor verification"
-                subtitle="Protected by rate-limited server verification and 4-hour signed session tokens"
-                backTarget="menu"
-            >
+        return renderShell(
+            'Instructor verification',
+            'Protected by rate-limited server verification and 4-hour signed session tokens',
+            'menu',
+            (
                 <div className="space-y-4">
                     <input
                         type="password"
@@ -540,17 +534,16 @@ function LobbyScreen({
                         {loading ? 'Verifying...' : 'Verify and issue admin session'}
                     </button>
                 </div>
-            </Shell>
+            )
         );
     }
 
     if (view === 'create_class') {
-        return (
-            <Shell
-                title="Instructor tournament hub"
-                subtitle="Launch a new seeded classroom tournament or reconnect to an active class"
-                backTarget="menu"
-            >
+        return renderShell(
+            'Instructor tournament hub',
+            'Launch a new seeded classroom tournament or reconnect to an active class',
+            'menu',
+            (
                 <div className="space-y-5">
                     <div className="space-y-3.5">
                         <div>
@@ -575,7 +568,7 @@ function LobbyScreen({
                                 className="w-full rounded-xl bg-[#F4F1EA] border border-[#1C1B18]/15 px-3.5 py-2.5 font-mono text-sm text-[#1C1B18]"
                             />
                         </div>
-                        <CampaignRuleControls />
+                        {renderCampaignRuleControls()}
                         <button
                             type="button"
                             onClick={handleCreateClass}
@@ -612,7 +605,7 @@ function LobbyScreen({
                         </div>
                     </div>
                 </div>
-            </Shell>
+            )
         );
     }
 

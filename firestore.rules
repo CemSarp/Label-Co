@@ -20,17 +20,17 @@ rules_version = '2';
 //   - classCode: string (optional, ^[A-Z0-9]{6}$, IMMUTABLE)
 //   - teamName: string (optional, 1..40 chars)
 //   - demandScenarioSeed: string (optional, 1..64 chars, IMMUTABLE)
-//   - players: map (required, exact keys: sales, production, purchasing, logistics;
+//   - players: map (required, exact 4 keys: sales, production, purchasing, logistics;
 //       each value is null or { name: string (1..30 chars) }; once claimed, a seat
 //       cannot be cleared or hijacked by a different name)
-//   - submissions: map (required, exact keys: sales, production, purchasing, logistics;
+//   - submissions: map (required, exact 4 keys: sales, production, purchasing, logistics;
 //       each value is bool; all false on create and whenever turn advances/completes)
-//   - votes: map | null (optional, keys subset of sales, production, purchasing, logistics;
+//   - votes: map | null (optional, empty map {} on create; keys subset of the 4 roles;
 //       each value is null or choice string 1..40 chars)
-//   - gameState: map (required, bounded simulation state with validated core structures:
-//       currentTurn, inventory, completedModules, financials, salesData, purchasing,
-//       logistics, history, crisisLog)
-//   - lastRoundResults: map | null (optional, bounded round summary payload)
+//   - gameState: map (required, <= 40 keys, validated core structures: currentTurn,
+//       inventory, financials.netWorth, completedModules, history, crisisLog,
+//       salesData, purchasing, logistics)
+//   - lastRoundResults: map | null (optional, <= 10 keys, validated turn/financials/alerts)
 //
 // Subcollection: sessions/{roomCode}/turns
 // Document ID: {turnId} — string integer "1".."20" (^([1-9]|1[0-9]|20)$)
@@ -58,7 +58,8 @@ rules_version = '2';
 //   Firestore. These rules enforce strict document ID formats, schema allowlists,
 //   CEL type checks, string/list/map size limits, field immutability, monotonic
 //   turn progression, valid status state transitions, seat-hijack protection,
-//   and append-only turn logs.
+//   and append-only turn logs, while staying well within Firestore's per-request
+//   expression evaluation budget.
 //
 // HARDENING FOR UNTRUSTED / PUBLIC PRODUCTION ENVIRONMENTS:
 //   Before exposing this deployment broadly on the public internet, tighten
@@ -108,38 +109,11 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.token.admin == true;
     }
 
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-
-    function uidUnchanged() {
-      return !('uid' in request.resource.data) ||
-             (isAuthenticated() && request.resource.data.uid == request.auth.uid);
-    }
-
-    function uidNotModified() {
-      return !('uid' in request.resource.data) ||
-             request.resource.data.uid == resource.data.uid;
-    }
-
-    // Schema & field helpers
-    function hasRequiredFields(fields) {
-      return request.resource.data.keys().hasAll(fields);
-    }
-
-    function hasOnlyAllowedFields(fields) {
-      return request.resource.data.keys().hasOnly(fields);
-    }
-
-    function areImmutableFieldsUnchanged(fields) {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
-    }
-
-    function isValidOptionalString(field, minLen, maxLen) {
-      return !(field in request.resource.data) ||
-             (request.resource.data[field] is string &&
-              request.resource.data[field].size() >= minLen &&
-              request.resource.data[field].size() <= maxLen);
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
     }
 
     function isValidList(listVal, maxSize) {
@@ -171,8 +145,7 @@ service cloud.firestore {
     function isValidPlayerSlot(slot) {
       return slot == null ||
              (slot is map &&
-              slot.keys().hasAll(['name']) &&
-              slot.keys().hasOnly(['name']) &&
+              slot.size() == 1 &&
               slot.name is string &&
               slot.name.size() >= 1 &&
               slot.name.size() <= 30);
@@ -180,8 +153,7 @@ service cloud.firestore {
 
     function isValidPlayers(players) {
       return players is map &&
-             players.keys().hasAll(['sales', 'production', 'purchasing', 'logistics']) &&
-             players.keys().hasOnly(['sales', 'production', 'purchasing', 'logistics']) &&
+             players.size() == 4 &&
              isValidPlayerSlot(players.sales) &&
              isValidPlayerSlot(players.production) &&
              isValidPlayerSlot(players.purchasing) &&
@@ -197,8 +169,7 @@ service cloud.firestore {
 
     function isValidRoleBoolMap(m) {
       return m is map &&
-             m.keys().hasAll(['sales', 'production', 'purchasing', 'logistics']) &&
-             m.keys().hasOnly(['sales', 'production', 'purchasing', 'logistics']) &&
+             m.size() == 4 &&
              m.sales is bool &&
              m.production is bool &&
              m.purchasing is bool &&
@@ -222,6 +193,7 @@ service cloud.firestore {
 
     function isValidVotes(votes) {
       return votes is map &&
+             votes.size() <= 4 &&
              votes.keys().hasOnly(['sales', 'production', 'purchasing', 'logistics']) &&
              isValidVoteChoice(votes, 'sales') &&
              isValidVoteChoice(votes, 'production') &&
@@ -229,76 +201,35 @@ service cloud.firestore {
              isValidVoteChoice(votes, 'logistics');
     }
 
-    function isValidInventory(inv) {
-      return inv is map &&
-             inv.keys().hasAll(['boxes', 'labels', 'finishedProducts']) &&
-             inv.keys().hasOnly(['boxes', 'labels', 'finishedProducts']) &&
-             inv.boxes is number && inv.boxes >= 0 &&
-             inv.labels is number && inv.labels >= 0 &&
-             inv.finishedProducts is number && inv.finishedProducts >= 0;
-    }
-
-    function isValidFinancials(fin) {
-      return fin is map &&
-             fin.size() <= 10 &&
-             fin.keys().hasAll(['netWorth', 'revenueHistory', 'costHistory', 'netWorthHistory']) &&
-             fin.netWorth is number &&
-             isValidList(fin.revenueHistory, 25) &&
-             isValidList(fin.costHistory, 25) &&
-             isValidList(fin.netWorthHistory, 25);
-    }
-
     function isValidGameState(gs) {
       return gs is map &&
              gs.size() <= 40 &&
-             gs.keys().hasAll([
-               'currentTurn', 'inventory', 'completedModules', 'financials',
-               'salesData', 'purchasing', 'logistics', 'history', 'crisisLog'
-             ]) &&
              gs.currentTurn is int && gs.currentTurn >= 1 && gs.currentTurn <= 20 &&
-             (!('totalTurns' in gs) || (gs.totalTurns is int && gs.totalTurns >= 1 && gs.totalTurns <= 20)) &&
-             (!('classCode' in gs) || gs.classCode == null || isValidRoomCode(gs.classCode)) &&
-             (!('demandScenarioSeed' in gs) || gs.demandScenarioSeed == null ||
-               (gs.demandScenarioSeed is string && gs.demandScenarioSeed.size() >= 1 && gs.demandScenarioSeed.size() <= 64)) &&
-             isValidInventory(gs.inventory) &&
-             isValidRoleBoolMap(gs.completedModules) &&
-             isValidFinancials(gs.financials) &&
-             gs.salesData is map && gs.salesData.size() <= 20 &&
-             gs.purchasing is map && gs.purchasing.size() <= 20 &&
-             (!('pendingOrders' in gs.purchasing) || isValidList(gs.purchasing.pendingOrders, 60)) &&
-             gs.logistics is map && gs.logistics.size() <= 15 &&
-             (!('ownedFleet' in gs.logistics) || isValidList(gs.logistics.ownedFleet, 30)) &&
+             gs.inventory is map &&
+             gs.inventory.boxes is number && gs.inventory.boxes >= 0 &&
+             gs.inventory.labels is number && gs.inventory.labels >= 0 &&
+             gs.inventory.finishedProducts is number && gs.inventory.finishedProducts >= 0 &&
+             gs.financials is map && gs.financials.netWorth is number &&
+             gs.completedModules is map &&
              isValidList(gs.history, 25) &&
              isValidList(gs.crisisLog, 50) &&
-             (!('demandScenarioHistory' in gs) || isValidList(gs.demandScenarioHistory, 25)) &&
-             (!('activeDemands' in gs) || (gs.activeDemands is map && gs.activeDemands.size() <= 30)) &&
-             (!('currentForecastMethod' in gs) || gs.currentForecastMethod == null ||
-               (gs.currentForecastMethod is string && gs.currentForecastMethod.size() <= 40)) &&
-             (!('nextForecastMethod' in gs) || gs.nextForecastMethod == null ||
-               (gs.nextForecastMethod is string && gs.nextForecastMethod.size() <= 40));
+             gs.salesData is map &&
+             gs.purchasing is map &&
+             gs.logistics is map;
     }
 
     function isValidRoundResults(res) {
       return res is map &&
-             res.keys().hasAll(['turn', 'sales', 'production', 'purchasing', 'logistics', 'financials', 'alerts']) &&
-             res.keys().hasOnly(['turn', 'sales', 'production', 'purchasing', 'logistics', 'financials', 'activeEvent', 'alerts']) &&
+             res.size() <= 10 &&
              res.turn is int && res.turn >= 1 && res.turn <= 20 &&
-             res.sales is map && res.sales.size() <= 20 &&
-             res.production is map && res.production.size() <= 20 &&
-             res.purchasing is map && res.purchasing.size() <= 20 &&
-             res.logistics is map && res.logistics.size() <= 15 &&
-             res.financials is map && res.financials.size() <= 25 &&
-             (!('activeEvent' in res) || res.activeEvent == null || (res.activeEvent is map && res.activeEvent.size() <= 15)) &&
+             res.financials is map &&
              isValidList(res.alerts, 20);
     }
 
     function isValidSession(data, roomCode) {
       return data is map &&
-             hasRequiredFields([
-               'roomCode', 'status', 'currentTurn', 'createdAt',
-               'players', 'submissions', 'gameState'
-             ]) &&
-             hasOnlyAllowedFields([
+             data.size() <= 14 &&
+             data.keys().hasOnly([
                'roomCode', 'status', 'currentTurn', 'createdAt', 'updatedAt',
                'instructorName', 'classCode', 'teamName', 'demandScenarioSeed',
                'players', 'submissions', 'votes', 'gameState', 'lastRoundResults'
@@ -309,10 +240,10 @@ service cloud.firestore {
              data.currentTurn is int && data.currentTurn >= 0 && data.currentTurn <= 20 &&
              data.createdAt is timestamp &&
              (!('updatedAt' in data) || data.updatedAt is timestamp) &&
-             isValidOptionalString('instructorName', 1, 50) &&
+             isValidOptionalString(data, 'instructorName', 1, 50) &&
              (!('classCode' in data) || isValidRoomCode(data.classCode)) &&
-             isValidOptionalString('teamName', 1, 40) &&
-             isValidOptionalString('demandScenarioSeed', 1, 64) &&
+             isValidOptionalString(data, 'teamName', 1, 40) &&
+             isValidOptionalString(data, 'demandScenarioSeed', 1, 64) &&
              isValidPlayers(data.players) &&
              isValidRoleBoolMap(data.submissions) &&
              (!('votes' in data) || data.votes == null || isValidVotes(data.votes)) &&
@@ -320,7 +251,23 @@ service cloud.firestore {
              (!('lastRoundResults' in data) || data.lastRoundResults == null || isValidRoundResults(data.lastRoundResults));
     }
 
-    // Session state-transition & update integrity validators
+    // Session state-transition & update integrity validators (avoiding deep diff() over gameState)
+    function areImmutableSessionFieldsUnchanged(prevData, nextData) {
+      return nextData.roomCode == prevData.roomCode &&
+             nextData.createdAt == prevData.createdAt &&
+             ('classCode' in nextData) == ('classCode' in prevData) &&
+             (!('classCode' in prevData) || nextData.classCode == prevData.classCode) &&
+             ('demandScenarioSeed' in nextData) == ('demandScenarioSeed' in prevData) &&
+             (!('demandScenarioSeed' in prevData) || nextData.demandScenarioSeed == prevData.demandScenarioSeed);
+    }
+
+    function isValidUpdatedAtUpdate(prevData, nextData) {
+      return (!('updatedAt' in prevData) && !('updatedAt' in nextData)) ||
+             (('updatedAt' in nextData) &&
+               (('updatedAt' in prevData && nextData.updatedAt == prevData.updatedAt) ||
+                nextData.updatedAt == request.time));
+    }
+
     function isValidPlayerSlotUpdate(prevSlot, nextSlot) {
       return prevSlot == null ||
              (nextSlot != null && nextSlot.name.lower() == prevSlot.name.lower());
@@ -380,11 +327,10 @@ service cloud.firestore {
     }
 
     function isValidSessionUpdate(prevData, nextData, roomCode) {
-      let affected = nextData.diff(prevData).affectedKeys();
       return isValidSession(nextData, roomCode) &&
-             areImmutableFieldsUnchanged(['roomCode', 'classCode', 'demandScenarioSeed', 'createdAt']) &&
-             (!affected.hasAny(['updatedAt']) || nextData.updatedAt == request.time) &&
-             (!affected.hasAny(['players']) ||
+             areImmutableSessionFieldsUnchanged(prevData, nextData) &&
+             isValidUpdatedAtUpdate(prevData, nextData) &&
+             (nextData.players == prevData.players ||
                (prevData.status in ['lobby', 'waiting_for_instructor', 'playing', 'paused', 'voting'] &&
                 isValidPlayersUpdate(prevData.players, nextData.players))) &&
              isValidStatusAndTurnTransition(prevData.status, nextData.status, prevData.currentTurn, nextData.currentTurn) &&
@@ -396,54 +342,29 @@ service cloud.firestore {
     }
 
     // Turn subcollection domain validators
-    function isValidSalesDecision(d) {
-      return d is map &&
-             d.size() <= 10 &&
-             (!('forecast' in d) || (d.forecast is number && d.forecast >= 0)) &&
-             (!('forecastMethod' in d) || d.forecastMethod == null || (d.forecastMethod is string && d.forecastMethod.size() <= 40)) &&
-             (!('targetTurn' in d) || (d.targetTurn is int && d.targetTurn >= 1 && d.targetTurn <= 21));
-    }
-
-    function isValidProductionDecision(d) {
-      return d is map && d.size() <= 20;
-    }
-
-    function isValidPurchasingDecision(d) {
-      return d is map &&
-             d.size() <= 15 &&
-             (!('pendingOrders' in d) || isValidList(d.pendingOrders, 60)) &&
-             (!('arrivedOrders' in d) || isValidList(d.arrivedOrders, 60));
-    }
-
-    function isValidLogisticsDecision(d) {
-      return d is map &&
-             d.size() <= 15 &&
-             (!('fleet' in d) || isValidList(d.fleet, 30));
-    }
-
-    function isValidRoleDecisionPair(data, decisionKey, tsKey) {
+    function isValidRoleDecisionPair(data, decisionKey, tsKey, maxKeys) {
       return (decisionKey in data) == (tsKey in data) &&
-             (!(tsKey in data) || data[tsKey] is timestamp);
+             (!(tsKey in data) ||
+               (data[tsKey] is timestamp &&
+                data[decisionKey] is map &&
+                data[decisionKey].size() <= maxKeys));
     }
 
     function isValidTurn(data, turnId) {
       return data is map &&
              data.size() >= 1 &&
-             hasOnlyAllowedFields([
+             data.size() <= 9 &&
+             data.keys().hasOnly([
                'salesDecision', 'salesSubmittedAt',
                'productionDecision', 'productionSubmittedAt',
                'purchasingDecision', 'purchasingSubmittedAt',
                'logisticsDecision', 'logisticsSubmittedAt',
                'results'
              ]) &&
-             isValidRoleDecisionPair(data, 'salesDecision', 'salesSubmittedAt') &&
-             isValidRoleDecisionPair(data, 'productionDecision', 'productionSubmittedAt') &&
-             isValidRoleDecisionPair(data, 'purchasingDecision', 'purchasingSubmittedAt') &&
-             isValidRoleDecisionPair(data, 'logisticsDecision', 'logisticsSubmittedAt') &&
-             (!('salesDecision' in data) || isValidSalesDecision(data.salesDecision)) &&
-             (!('productionDecision' in data) || isValidProductionDecision(data.productionDecision)) &&
-             (!('purchasingDecision' in data) || isValidPurchasingDecision(data.purchasingDecision)) &&
-             (!('logisticsDecision' in data) || isValidLogisticsDecision(data.logisticsDecision)) &&
+             isValidRoleDecisionPair(data, 'salesDecision', 'salesSubmittedAt', 10) &&
+             isValidRoleDecisionPair(data, 'productionDecision', 'productionSubmittedAt', 20) &&
+             isValidRoleDecisionPair(data, 'purchasingDecision', 'purchasingSubmittedAt', 15) &&
+             isValidRoleDecisionPair(data, 'logisticsDecision', 'logisticsSubmittedAt', 15) &&
              (!('results' in data) || (isValidRoundResults(data.results) && string(data.results.turn) == turnId));
     }
 
