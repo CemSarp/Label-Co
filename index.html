@@ -12,9 +12,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
 
-    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
-    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
-    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
+    <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
+    <script src="https://unpkg.com/@babel/standalone@7.26.10/babel.min.js" integrity="sha384-BcI7nduYchENm39cFMEVJXHEE7fwHONANyn/pY2YTa+BNtrWF2bKBZeI0wqVithi" crossorigin="anonymous"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -30,9 +30,9 @@
         };
     </script>
 
-    <!-- Firebase SDK (compat version for CDN use) -->
-    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+    <!-- Firebase SDK (compat version for CDN use, pinned with SRI) -->
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js" integrity="sha384-yuGdyIzzYtOBlBG6JOWn+Ey9kpq7HocusNuxEGyyohr1eEyXpeEyehIIXC/hznw4" crossorigin="anonymous"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js" integrity="sha384-nwX2Qpkhc2sv6L0ZPkLefLGguao67toSowvePuQvGF6cG+8MUphGI2uI94Ls3JF7" crossorigin="anonymous"></script>
 
     <style>
         :root {
@@ -179,53 +179,53 @@
 
     <!-- Load scripts in dependency order -->
     <!-- 1. Config & Constants -->
-    <script type="text/babel" src="js/config/gameConfig.js?v=2.1"></script>
+    <script type="text/babel" src="js/config/gameConfig.js?v=2.2"></script>
 
     <!-- 2. Firebase config and service -->
-    <script src="js/config/firebaseConfig.js?v=2.1"></script>
-    <script src="js/firebase/firebaseService.js?v=2.1"></script>
+    <script src="js/config/firebaseConfig.js?v=2.2"></script>
+    <script src="js/firebase/firebaseService.js?v=2.2"></script>
 
     <!-- 3. Shared Helpers & Pure Domain Modules -->
-    <script type="text/babel" src="js/shared/helpers.js?v=2.1"></script>
-    <script type="text/babel" src="js/purchasing/purchasingCalculator.js?v=2.1"></script>
-    <script type="text/babel" src="js/logistics/logisticsRouter.js?v=2.1"></script>
-    <script type="text/babel" src="js/engine/simulationEngine.js?v=2.1"></script>
+    <script type="text/babel" src="js/shared/helpers.js?v=2.2"></script>
+    <script type="text/babel" src="js/purchasing/purchasingCalculator.js?v=2.2"></script>
+    <script type="text/babel" src="js/logistics/logisticsRouter.js?v=2.2"></script>
+    <script type="text/babel" src="js/engine/simulationEngine.js?v=2.2"></script>
 
     <!-- 4. Shared Icon Library & Chrome Components -->
-    <script type="text/babel" src="js/shared/Icons.js?v=2.1"></script>
-    <script type="text/babel" src="js/shared/ModuleHeader.js?v=2.1"></script>
-    <script type="text/babel" src="js/shared/RoleInfoPanel.js?v=2.1"></script>
-    <script type="text/babel" src="js/shared/HomeScreen.js?v=2.1"></script>
-    <script type="text/babel" src="js/shared/InvestmentVoteScreen.js?v=2.1"></script>
-    <script type="text/babel" src="js/shared/InfoSidebar.js?v=2.1"></script>
-    <script type="text/babel" src="js/shared/ModeSelectScreen.js?v=2.1"></script>
+    <script type="text/babel" src="js/shared/Icons.js?v=2.2"></script>
+    <script type="text/babel" src="js/shared/ModuleHeader.js?v=2.2"></script>
+    <script type="text/babel" src="js/shared/RoleInfoPanel.js?v=2.2"></script>
+    <script type="text/babel" src="js/shared/HomeScreen.js?v=2.2"></script>
+    <script type="text/babel" src="js/shared/InvestmentVoteScreen.js?v=2.2"></script>
+    <script type="text/babel" src="js/shared/InfoSidebar.js?v=2.2"></script>
+    <script type="text/babel" src="js/shared/ModeSelectScreen.js?v=2.2"></script>
 
     <!-- 5. Multiplayer & Classroom Screens -->
-    <script type="text/babel" src="js/screens/LobbyScreen.js?v=2.1"></script>
-    <script type="text/babel" src="js/screens/WaitingRoomScreen.js?v=2.1"></script>
-    <script type="text/babel" src="js/screens/WaitingForPlayersScreen.js?v=2.1"></script>
-    <script type="text/babel" src="js/screens/ClassLobbyScreen.js?v=2.1"></script>
-    <script type="text/babel" src="js/screens/AdminPanelScreen.js?v=2.1"></script>
+    <script type="text/babel" src="js/screens/LobbyScreen.js?v=2.2"></script>
+    <script type="text/babel" src="js/screens/WaitingRoomScreen.js?v=2.2"></script>
+    <script type="text/babel" src="js/screens/WaitingForPlayersScreen.js?v=2.2"></script>
+    <script type="text/babel" src="js/screens/ClassLobbyScreen.js?v=2.2"></script>
+    <script type="text/babel" src="js/screens/AdminPanelScreen.js?v=2.2"></script>
 
     <!-- 6. Logistics Module -->
-    <script type="text/babel" src="js/logistics/TurkeyMap.js?v=2.1"></script>
-    <script type="text/babel" src="js/logistics/LogisticsScreen.js?v=2.1"></script>
+    <script type="text/babel" src="js/logistics/TurkeyMap.js?v=2.2"></script>
+    <script type="text/babel" src="js/logistics/LogisticsScreen.js?v=2.2"></script>
 
     <!-- 7. Sales Module -->
-    <script type="text/babel" src="js/sales/SalesScreen.js?v=2.1"></script>
+    <script type="text/babel" src="js/sales/SalesScreen.js?v=2.2"></script>
 
     <!-- 8. Production Module -->
-    <script type="text/babel" src="js/production/ProductionScreen.js?v=2.1"></script>
-    <script type="text/babel" src="js/production/FinalSummary.js?v=2.1"></script>
+    <script type="text/babel" src="js/production/ProductionScreen.js?v=2.2"></script>
+    <script type="text/babel" src="js/production/FinalSummary.js?v=2.2"></script>
 
     <!-- 9. Purchasing Module -->
-    <script type="text/babel" src="js/purchasing/PurchasingScreen.js?v=2.1"></script>
+    <script type="text/babel" src="js/purchasing/PurchasingScreen.js?v=2.2"></script>
 
     <!-- 10. Unified Round Summary Screen -->
-    <script type="text/babel" src="js/shared/RoundSummaryScreen.js?v=2.1"></script>
+    <script type="text/babel" src="js/shared/RoundSummaryScreen.js?v=2.2"></script>
 
     <!-- 11. Main App Orchestrator -->
-    <script type="text/babel" src="app.js?v=2.1"></script>
+    <script type="text/babel" src="app.js?v=2.2"></script>
 </body>
 
 </html>

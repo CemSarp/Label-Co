@@ -2,7 +2,7 @@
 // Uses PurchasingCalculator as the single source of truth for pricing,
 // Supplier Partnership investment benefits, EOQ advisor, and coverage.
 
-function PurchasingScreen({ gameState, isSubmitting, onSubmitDecision, onBackToHome }) {
+function PurchasingScreen({ gameState, isSubmitting, draftModeReason, onSubmitDecision, onBackToHome }) {
     const [boxOrder, setBoxOrder] = useState({ supplierId: '', quantity: '' });
     const [labelOrder, setLabelOrder] = useState({ supplierId: '', quantity: '' });
     const [showEoqFormula, setShowEoqFormula] = useState(false);
@@ -49,7 +49,7 @@ function PurchasingScreen({ gameState, isSubmitting, onSubmitDecision, onBackToH
     const totalTurns = getGameTotalTurns(gameState);
 
     const handleSubmitOrders = () => {
-        if (!validation.isValid || !validation.hasAnyOrder || isSubmitting) return;
+        if (!validation.isValid || !validation.hasAnyOrder || isSubmitting || draftModeReason) return;
         onSubmitDecision({
             orders: {
                 boxes: {
@@ -78,7 +78,7 @@ function PurchasingScreen({ gameState, isSubmitting, onSubmitDecision, onBackToH
 
     // Dedicated skip handler: always submits zero box & label orders cleanly
     const handleSkipOrders = () => {
-        if (isSubmitting) return;
+        if (isSubmitting || draftModeReason) return;
         onSubmitDecision({
             orders: {
                 boxes: { supplierId: '', quantity: 0, cost: 0, supplier: null },
@@ -114,6 +114,15 @@ function PurchasingScreen({ gameState, isSubmitting, onSubmitDecision, onBackToH
                 subtitle={`Source boxes and labels to support Round ${targetTurn} production (${requirement.toLocaleString()} units)`}
                 onBack={onBackToHome}
             />
+
+            {draftModeReason && (
+                <div className="max-w-7xl mx-auto mb-5 px-4 py-3 rounded-xl bg-[#EAF1FA] border border-[#265C9B]/25 flex items-center gap-2.5 text-sm text-[#1B426E]">
+                    <Icon name="edit" size={16} className="shrink-0" />
+                    <span>
+                        <strong>Draft mode — {draftModeReason}.</strong> You can compare suppliers and prepare quantities now; submit unlocks automatically once Production locks the Round {targetTurn} MPS.
+                    </span>
+                </div>
+            )}
 
             {(activeEvent && (activeEvent.effects.materialPriceMultiplier || activeEvent.effects.leadTimePenalty)) && (
                 <div className="max-w-7xl mx-auto mb-5 px-4 py-3 rounded-xl bg-[#FCEAE8] border border-[#C23B32]/25 flex items-center gap-2.5 text-sm text-[#8F241D]">
@@ -498,36 +507,38 @@ function PurchasingScreen({ gameState, isSubmitting, onSubmitDecision, onBackToH
                             <button
                                 type="button"
                                 onClick={handleSubmitOrders}
-                                disabled={!validation.isValid || !validation.hasAnyOrder || Boolean(isSubmitting)}
+                                disabled={!validation.isValid || !validation.hasAnyOrder || Boolean(isSubmitting) || Boolean(draftModeReason)}
                                 className={`w-full py-3.5 px-5 rounded-xl font-medium text-base inline-flex items-center justify-center gap-2 transition-[background-color,transform] duration-150 ${
-                                    validation.isValid && validation.hasAnyOrder && !isSubmitting
+                                    validation.isValid && validation.hasAnyOrder && !isSubmitting && !draftModeReason
                                         ? 'bg-[#C84B24] hover:bg-[#A93D1B] text-white active:scale-[0.98]'
                                         : 'bg-[#DFD7C8] text-[#7A746A] cursor-not-allowed'
                                 }`}
                             >
                                 <span>
-                                    {isSubmitting
-                                        ? 'Submitting purchase orders...'
-                                        : !validation.isValid
-                                            ? 'Select supplier for entered quantity'
-                                            : validation.hasAnyOrder
-                                                ? 'Confirm purchase orders'
-                                                : 'Enter quantities to order'}
+                                    {draftModeReason
+                                        ? 'Waiting for Production MPS...'
+                                        : isSubmitting
+                                            ? 'Submitting purchase orders...'
+                                            : !validation.isValid
+                                                ? 'Select supplier for entered quantity'
+                                                : validation.hasAnyOrder
+                                                    ? 'Confirm purchase orders'
+                                                    : 'Enter quantities to order'}
                                 </span>
-                                {validation.isValid && validation.hasAnyOrder && !isSubmitting && <Icon name="arrowRight" size={17} />}
+                                {validation.isValid && validation.hasAnyOrder && !isSubmitting && !draftModeReason && <Icon name="arrowRight" size={17} />}
                             </button>
 
                             <button
                                 type="button"
                                 onClick={handleSkipOrders}
-                                disabled={Boolean(isSubmitting)}
+                                disabled={Boolean(isSubmitting) || Boolean(draftModeReason)}
                                 className={`w-full py-2.5 px-4 rounded-xl text-sm font-medium transition-[background-color,transform] duration-150 ${
-                                    isSubmitting
+                                    isSubmitting || draftModeReason
                                         ? 'bg-[#DFD7C8] text-[#7A746A] cursor-not-allowed'
                                         : 'bg-[#EBE5D9] text-[#1C1B18] hover:bg-[#DFD7C8] active:scale-[0.98]'
                                 }`}
                             >
-                                {isSubmitting ? 'Submitting...' : 'Skip — place no material orders this round'}
+                                {draftModeReason ? 'Waiting for Production...' : isSubmitting ? 'Submitting...' : 'Skip — place no material orders this round'}
                             </button>
                         </div>
                     </div>

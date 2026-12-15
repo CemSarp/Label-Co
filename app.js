@@ -821,6 +821,12 @@ function App() {
                     <ProductionScreen
                         gameState={gameState}
                         isSubmitting={isSubmittingTurn}
+                        draftModeReason={
+                            gameMode === 'multi' && sessionInfo && sessionInfo.role === 'production' &&
+                            !(sessionData && sessionData.submissions && sessionData.submissions.sales)
+                                ? `Waiting for Sales to lock Round ${gameState.currentTurn + 1} forecast`
+                                : ''
+                        }
                         onSubmitDecision={handleProductionDecision}
                         onBackToHome={() => setScreen('home')}
                     />
@@ -829,6 +835,12 @@ function App() {
                     <PurchasingScreen
                         gameState={gameState}
                         isSubmitting={isSubmittingTurn}
+                        draftModeReason={
+                            gameMode === 'multi' && sessionInfo && sessionInfo.role === 'purchasing' &&
+                            !(sessionData && sessionData.submissions && sessionData.submissions.production)
+                                ? `Waiting for Production to lock Round ${gameState.currentTurn + 1} MPS`
+                                : ''
+                        }
                         onSubmitDecision={handlePurchasingDecision}
                         onBackToHome={() => setScreen('home')}
                     />

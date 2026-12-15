@@ -33,22 +33,15 @@ const SimulationEngine = (function () {
         return { newState, decisionRecord: salesDecisionRecord };
     }
 
-    function applyProductionDecision(gameState, decision, rng = Math.random) {
-        const { mpsQuantity, capacityInvestment, mrp } = decision;
-        const selectedInvestment = capacityInvestment || { increase: 0, cost: 0 };
+    // Execute Round T's already-locked factory goal automatically when Round T begins
+    // (after raw material arrivals), so Logistics knows exact post-production finished stock
+    // at t=0 and can run in parallel with the Sales -> Production -> Purchasing planning track.
+    function executeScheduledProductionRun(gameState, rng = Math.random) {
         const currentGoal = (gameState.production && gameState.production.currentGoal)
             ? gameState.production.currentGoal
             : createEmptyProductionGoal(gameState.currentTurn);
         const currentGoalQuantity = Math.max(0, currentGoal.mpsQuantity || 0);
-        const nextTargetTurn = gameState.currentTurn + 1;
-        const nextProductionGoal = createProductionGoal(
-            nextTargetTurn,
-            mpsQuantity,
-            mrp ? mrp.boxesNeeded : 0,
-            mrp ? mrp.labelsNeeded : 0
-        );
 
-        // Random crisis only affects an actual current production run.
         const crisis = currentGoalQuantity > 0 && rng() < 0.2
             ? CRISIS_SCENARIOS[Math.floor(rng() * CRISIS_SCENARIOS.length)]
             : null;
@@ -89,18 +82,15 @@ const SimulationEngine = (function () {
             actualProduction = effectiveMPS - scrap;
         }
 
-        const newCapacity = gameState.capacity + (selectedInvestment.increase || 0);
         const capacityUtilization = executionCapacity > 0 ? actualProduction / executionCapacity : 0;
         const fireRate = effectiveMPS > 0 ? scrap / effectiveMPS : 0;
         const efficiency = Math.max(0, capacityUtilization - fireRate);
 
         const conversionCost = actualProduction * GAME_CONFIG.conversionCost * costMultiplier;
-        const investmentCostVal = selectedInvestment.cost || 0;
         const holdingRate = GameConfig.production.holdingCostFinishedProduct || 2.20;
         const holdingCost = Math.round(gameState.inventory.finishedProducts * holdingRate);
-        const totalCost = conversionCost + investmentCostVal + holdingCost;
 
-        const results = {
+        const executionSummary = {
             targetTurn: currentGoal.targetTurn || gameState.currentTurn,
             mpsQuantity: currentGoalQuantity,
             effectiveMPS,
@@ -108,14 +98,10 @@ const SimulationEngine = (function () {
             actualProduction,
             scrap,
             efficiency,
-            nextGoal: nextProductionGoal,
-            costs: {
-                conversion: conversionCost,
-                investment: investmentCostVal,
-                holding: holdingCost,
-                total: totalCost
-            },
-            crisis
+            conversionCost,
+            holdingCost,
+            crisis,
+            executedAtRoundStart: true
         };
 
         const newInventory = {
@@ -125,31 +111,17 @@ const SimulationEngine = (function () {
             finishedProducts: gameState.inventory.finishedProducts + actualProduction
         };
 
-        const newHistory = [
-            ...gameState.history,
-            {
-                turn: gameState.currentTurn,
-                targetTurn: currentGoal.targetTurn || gameState.currentTurn,
-                plannedProduction: currentGoalQuantity,
-                nextPlannedProduction: nextProductionGoal.mpsQuantity,
-                efficiency,
-                actualProduction,
-                scrap
-            }
-        ];
-
         const newCrisisLog = crisis
-            ? [...gameState.crisisLog, { turn: gameState.currentTurn, role: 'Production', crisis }]
-            : [...gameState.crisisLog];
+            ? [...(gameState.crisisLog || []), { turn: gameState.currentTurn, role: 'Production', crisis }]
+            : [...(gameState.crisisLog || [])];
 
-        const newState = {
+        return {
             ...gameState,
-            capacity: newCapacity,
             inventory: newInventory,
             production: {
                 ...(gameState.production || {}),
                 currentGoal,
-                nextGoal: nextProductionGoal,
+                currentExecution: executionSummary,
                 lastExecutedGoal: {
                     ...currentGoal,
                     effectiveMPS,
@@ -157,12 +129,93 @@ const SimulationEngine = (function () {
                     scrap
                 }
             },
-            purchasing: { ...gameState.purchasing },
-            history: newHistory,
-            totalCost: gameState.totalCost + totalCost,
-            completedModules: { ...gameState.completedModules, production: true },
-            productionMRP: nextProductionGoal,
             crisisLog: newCrisisLog
+        };
+    }
+
+    function applyProductionDecision(gameState, decision, rng = Math.random) {
+        const { mpsQuantity, capacityInvestment, mrp } = decision;
+        const selectedInvestment = capacityInvestment || { increase: 0, cost: 0 };
+        const currentGoal = (gameState.production && gameState.production.currentGoal)
+            ? gameState.production.currentGoal
+            : createEmptyProductionGoal(gameState.currentTurn);
+        const nextTargetTurn = gameState.currentTurn + 1;
+        const nextProductionGoal = createProductionGoal(
+            nextTargetTurn,
+            mpsQuantity,
+            mrp ? mrp.boxesNeeded : 0,
+            mrp ? mrp.labelsNeeded : 0
+        );
+
+        const preExecuted = gameState.production &&
+            gameState.production.currentExecution &&
+            gameState.production.currentExecution.executedAtRoundStart &&
+            gameState.production.currentExecution.targetTurn === gameState.currentTurn
+            ? gameState.production.currentExecution
+            : null;
+
+        let workingState = gameState;
+        let exec = preExecuted;
+        if (!exec) {
+            workingState = executeScheduledProductionRun(gameState, rng);
+            exec = workingState.production.currentExecution;
+        }
+
+        const newCapacity = workingState.capacity + (selectedInvestment.increase || 0);
+        const investmentCostVal = selectedInvestment.cost || 0;
+        const totalCost = exec.conversionCost + investmentCostVal + exec.holdingCost;
+
+        const results = {
+            targetTurn: exec.targetTurn,
+            mpsQuantity: exec.mpsQuantity,
+            effectiveMPS: exec.effectiveMPS,
+            materialCap: exec.materialCap,
+            actualProduction: exec.actualProduction,
+            scrap: exec.scrap,
+            efficiency: exec.efficiency,
+            nextGoal: nextProductionGoal,
+            costs: {
+                conversion: exec.conversionCost,
+                investment: investmentCostVal,
+                holding: exec.holdingCost,
+                total: totalCost
+            },
+            crisis: exec.crisis
+        };
+
+        const newHistory = [
+            ...workingState.history,
+            {
+                turn: workingState.currentTurn,
+                targetTurn: exec.targetTurn,
+                plannedProduction: exec.mpsQuantity,
+                nextPlannedProduction: nextProductionGoal.mpsQuantity,
+                efficiency: exec.efficiency,
+                actualProduction: exec.actualProduction,
+                scrap: exec.scrap
+            }
+        ];
+
+        const newState = {
+            ...workingState,
+            capacity: newCapacity,
+            production: {
+                ...(workingState.production || {}),
+                currentGoal,
+                nextGoal: nextProductionGoal,
+                currentExecution: exec,
+                lastExecutedGoal: {
+                    ...currentGoal,
+                    effectiveMPS: exec.effectiveMPS,
+                    actualProduction: exec.actualProduction,
+                    scrap: exec.scrap
+                }
+            },
+            purchasing: { ...workingState.purchasing },
+            history: newHistory,
+            totalCost: workingState.totalCost + totalCost,
+            completedModules: { ...workingState.completedModules, production: true },
+            productionMRP: nextProductionGoal
         };
 
         return { newState, results };
@@ -465,6 +518,23 @@ const SimulationEngine = (function () {
         const overflowPenalty = pu.financials ? (pu.financials.overflowPenalty || 0) : 0;
         const fixedOverhead = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG.fixedOverheadPerRound) || 0;
 
+        // End-of-campaign inventory salvage credit (prevents horizon gaming on final rounds)
+        const totalTurns = typeof getGameTotalTurns === 'function' ? getGameTotalTurns(gs) : (gs.totalTurns || 12);
+        const isFinalRound = turn >= totalTurns;
+        const endingFinishedAfterSales = Math.max(0, gs.inventory.finishedProducts - unitsSold);
+        const salvageRates = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG.salvageRates) || {
+            box: 4.5,
+            label: 2.25,
+            finishedProduct: 18
+        };
+        const salvageValue = isFinalRound
+            ? Math.round(
+                (gs.inventory.boxes || 0) * salvageRates.box +
+                (gs.inventory.labels || 0) * salvageRates.label +
+                endingFinishedAfterSales * salvageRates.finishedProduct
+            )
+            : 0;
+
         const lostSalesPenalty = lostSales * (LOGISTICS_CONFIG.lostSalesPenalty || 10);
         const totalCosts =
             productionCost +
@@ -474,11 +544,11 @@ const SimulationEngine = (function () {
             fixedOverhead +
             forecastVarianceFee +
             lostSalesPenalty;
-        const roundProfitLoss = revenue - totalCosts;
+        const roundProfitLoss = revenue + salvageValue - totalCosts;
 
         const newRevenueHistory = [
             ...gs.financials.revenueHistory,
-            { turn, sales: revenue, total: revenue }
+            { turn, sales: revenue, salvage: salvageValue, total: revenue + salvageValue }
         ];
 
         const newCostHistory = [
@@ -587,6 +657,7 @@ const SimulationEngine = (function () {
             },
             financials: {
                 revenue,
+                salvageValue,
                 productionCost,
                 purchasingCost,
                 logisticsCost,
@@ -707,7 +778,13 @@ const SimulationEngine = (function () {
             logistics: { ...currentState.logistics }
         };
 
-        return rollPlanningTargetsForward(preRollState, context || {});
+        const rolledState = rollPlanningTargetsForward(preRollState, context || {});
+        // Execute Round T+1's locked factory shift immediately on arrival so Logistics has final
+        // finished-goods inventory at t=0 and can operate in parallel with Sales -> Production -> Purchasing.
+        const shiftRng = rolledState.demandScenarioSeed
+            ? createSeededRandom(`${rolledState.demandScenarioSeed}:prod-shift:${nextTurn}`)
+            : Math.random;
+        return executeScheduledProductionRun(rolledState, shiftRng);
     }
 
     function applyInvestmentVoteAndAdvance(gameState, chosenInvestment, context) {
@@ -818,6 +895,7 @@ const SimulationEngine = (function () {
 
     return {
         applySalesDecision,
+        executeScheduledProductionRun,
         applyProductionDecision,
         applyPurchasingDecision,
         applyLogisticsDecision,

@@ -296,7 +296,8 @@ function testFirebaseParallelHandoffAndStateMerge() {
     const firebaseService = fs.readFileSync(path.join(root, 'js/firebase/firebaseService.js'), 'utf8');
     assert.ok(firebaseService.includes("production: ['sales']"));
     assert.ok(firebaseService.includes("purchasing: ['production']"));
-    assert.ok(firebaseService.includes("logistics: ['production']"));
+    // Two-Track Parallelism: Logistics is unlocked immediately at t=0 (not gated behind production)
+    assert.ok(!firebaseService.includes("logistics: ['production']"));
     assert.ok(firebaseService.includes('resolveAndAdvanceTurn'));
     assert.ok(firebaseService.includes('experimentalAutoDetectLongPolling'));
     assert.ok(firebaseService.includes('fetchSessionFromServer'));
@@ -402,6 +403,75 @@ async function testAdminPinRateLimitingAndSignedSessionToken() {
     assert.strictEqual(JSON.parse(resStream.body).valid, true);
 }
 
+function testTwoTrackShiftExecutionAndFinalSalvageValue() {
+    // 1. Round-start factory shift executes automatically on advanceToNextRound without double-deducting on Production submit
+    const s1 = modules.createInitialGameState({ totalTurns: 8, classCode: 'TRACK1' });
+    const prod1 = modules.SimulationEngine.applyProductionDecision(s1, {
+        mpsQuantity: 1000,
+        capacityInvestment: { value: 0, increase: 0, cost: 0 },
+        mrp: { boxesNeeded: 0, labelsNeeded: 0 }
+    }, () => 0.99);
+    const resolved1 = modules.SimulationEngine.resolveRound(prod1.newState, {
+        sales: { forecast: 1800 },
+        production: prod1.results,
+        purchasing: { financials: { grandTotal: 0, holdingCost: 0, overflowPenalty: 0 } },
+        logistics: { transportCost: 5000, totalDelivered: 1800, routeDistance: 400, customerCount: 6, efficiency: 0.9 }
+    });
+    assert.strictEqual(resolved1.results.financials.salvageValue, 0);
+
+    const s2 = modules.SimulationEngine.advanceToNextRound(resolved1.newGameState, { classCode: 'TRACK1' });
+    assert.ok(s2.production.currentExecution && s2.production.currentExecution.executedAtRoundStart);
+    assert.strictEqual(s2.production.currentExecution.targetTurn, 2);
+    assert.strictEqual(s2.production.currentExecution.effectiveMPS, 1000);
+    // Raw materials were deducted at Round 2 start (1200 -> 200)
+    assert.strictEqual(s2.inventory.boxes, 200);
+    assert.strictEqual(s2.inventory.labels, 200);
+    // Submitting Production's Round 3 MPS must NOT deduct boxes/labels a second time
+    const prod2 = modules.SimulationEngine.applyProductionDecision(s2, {
+        mpsQuantity: 800,
+        capacityInvestment: { value: 0, increase: 0, cost: 0 },
+        mrp: { boxesNeeded: 600, labelsNeeded: 600 }
+    }, () => 0.99);
+    assert.strictEqual(prod2.newState.inventory.boxes, 200);
+    assert.strictEqual(prod2.newState.inventory.labels, 200);
+    assert.strictEqual(prod2.newState.inventory.finishedProducts, s2.inventory.finishedProducts);
+
+    // 2. Final round credits ending inventory salvage value
+    const finalState = {
+        ...modules.createInitialGameState({ totalTurns: 8 }),
+        currentTurn: 8,
+        inventory: { boxes: 400, labels: 400, finishedProducts: 1000 }
+    };
+    const finalResolved = modules.SimulationEngine.resolveRound(finalState, {
+        sales: { forecast: 1800 },
+        production: { costs: { total: 1000, holding: 500 } },
+        purchasing: { financials: { grandTotal: 500, holdingCost: 500, overflowPenalty: 0 } },
+        logistics: { transportCost: 4000, totalDelivered: 500, routeDistance: 200, customerCount: 3, efficiency: 0.8 }
+    });
+    // Remaining after 500 sold: 400*4.5 + 400*2.25 + 500*18 = 1800 + 900 + 9000 = 11700
+    assert.strictEqual(finalResolved.results.financials.salvageValue, 11700);
+    assert.strictEqual(
+        finalResolved.results.financials.roundProfitLoss,
+        finalResolved.results.financials.revenue + 11700 - finalResolved.results.financials.totalCosts
+    );
+}
+
+function testSecurityHardeningHeadersSriAndCsvSanitization() {
+    const vercelJson = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
+    const globalHeaders = vercelJson.headers[0].headers;
+    const headerMap = Object.fromEntries(globalHeaders.map((h) => [h.key, h.value]));
+    assert.strictEqual(headerMap['X-Frame-Options'], 'DENY');
+    assert.ok(headerMap['Content-Security-Policy'].includes("frame-ancestors 'none'"));
+
+    const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    assert.ok(indexHtml.includes('react.production.min.js'));
+    assert.ok(!indexHtml.includes('react.development.js'));
+    assert.ok((indexHtml.match(/integrity="sha384-/g) || []).length >= 5);
+
+    const adminScreen = fs.readFileSync(path.join(root, 'js/screens/AdminPanelScreen.js'), 'utf8');
+    assert.ok(adminScreen.includes('/^[=+\\-@\\t\\r]/'));
+}
+
 (async function runAll() {
     testInitialStateHasBalancedDefaultsAndCampaignSettings();
     testPlanningTargetsRollForwardAndMatchRealMarketDemand();
@@ -413,10 +483,12 @@ async function testAdminPinRateLimitingAndSignedSessionToken() {
     testSupplierPartnershipInvestmentAppliesCostAndLeadTimeReductions();
     testLogisticsRouterEnforces40HourTimeLimitAndClarkeWright();
     testFirebaseParallelHandoffAndStateMerge();
+    testTwoTrackShiftExecutionAndFinalSalvageValue();
+    testSecurityHardeningHeadersSriAndCsvSanitization();
     testPlayerFacingRoundTerminology();
     await testAdminPinRateLimitingAndSignedSessionToken();
 
-    console.log('All 12 comprehensive engine, multiplayer, and admin-security test suites passed');
+    console.log('All 14 comprehensive engine, multiplayer, two-track, and security test suites passed');
 })().catch((err) => {
     console.error(err);
     process.exit(1);

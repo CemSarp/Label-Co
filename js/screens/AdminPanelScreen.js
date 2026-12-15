@@ -195,7 +195,13 @@ function AdminPanelScreen({ classCode, adminSession, onSessionInvalid, onSignOut
             'NetWorth', 'CompositeScore', 'Grade', 'ServiceLevelPct', 'ForecastAccuracyPct',
             'SalesPlayer', 'ProductionPlayer', 'PurchasingPlayer', 'LogisticsPlayer'
         ];
-        const escapeCsv = (val) => `"${String(val === undefined || val === null ? '' : val).replace(/"/g, '""')}"`;
+        const escapeCsv = (val) => {
+            const raw = String(val === undefined || val === null ? '' : val);
+            // Neutralize spreadsheet formula injection (=, +, -, @, tab, CR) on non-numeric strings
+            const isPlainNumber = typeof val === 'number' || /^-?\d+(\.\d+)?$/.test(raw.trim());
+            const safe = (!isPlainNumber && /^[=+\-@\t\r]/.test(raw)) ? `'${raw}` : raw;
+            return `"${safe.replace(/"/g, '""')}"`;
+        };
         const rows = sortedTeams.map((t, idx) => {
             const p = t.players || {};
             return [

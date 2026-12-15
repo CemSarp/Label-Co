@@ -1,5 +1,5 @@
 // Production MRP Screen
-function ProductionScreen({ gameState, isSubmitting, onSubmitDecision, onBackToHome }) {
+function ProductionScreen({ gameState, isSubmitting, draftModeReason, onSubmitDecision, onBackToHome }) {
     const [mpsQuantity, setMpsQuantity] = useState('');
     const [capacityInvestment, setCapacityInvestment] = useState(0);
 
@@ -17,9 +17,19 @@ function ProductionScreen({ gameState, isSubmitting, onSubmitDecision, onBackToH
     const investmentEffects = getActiveInvestmentEffects(gameState);
     const investmentCapacityBonus = (investmentEffects && investmentEffects.capacityBonus) || 0;
     const currentExecutionCapacity = currentCapacity + investmentCapacityBonus;
-    const currentExecutionMPS = Math.min(currentGoalQuantity, boxes, labels, currentExecutionCapacity);
-    const projectedBoxesAfterExecution = Math.max(0, boxes - currentExecutionMPS);
-    const projectedLabelsAfterExecution = Math.max(0, labels - currentExecutionMPS);
+
+    const preExecuted = gameState.production &&
+        gameState.production.currentExecution &&
+        gameState.production.currentExecution.executedAtRoundStart &&
+        gameState.production.currentExecution.targetTurn === gameState.currentTurn
+        ? gameState.production.currentExecution
+        : null;
+
+    const currentExecutionMPS = preExecuted
+        ? preExecuted.effectiveMPS
+        : Math.min(currentGoalQuantity, boxes, labels, currentExecutionCapacity);
+    const projectedBoxesAfterExecution = preExecuted ? boxes : Math.max(0, boxes - currentExecutionMPS);
+    const projectedLabelsAfterExecution = preExecuted ? labels : Math.max(0, labels - currentExecutionMPS);
 
     const capacityOptions = [
         { value: 0, label: 'Keep current capacity', increase: 0, cost: 0 },
@@ -46,16 +56,18 @@ function ProductionScreen({ gameState, isSubmitting, onSubmitDecision, onBackToH
     const showProcurementNeed = hasInput && (mrp.boxesNeeded > 0 || mrp.labelsNeeded > 0);
 
     // Suggested MPS based on next round forecast minus expected remaining finished goods
-    const expectedFinishedAfterCurrent = Math.max(0, finishedProducts + currentExecutionMPS - systemRequirement);
+    const expectedFinishedAfterCurrent = preExecuted
+        ? Math.max(0, finishedProducts - systemRequirement)
+        : Math.max(0, finishedProducts + currentExecutionMPS - systemRequirement);
     const referenceDemand = nextDemandForecast || systemRequirement;
     const suggestedMPS = Math.min(futureCapacity, Math.max(0, referenceDemand - expectedFinishedAfterCurrent));
 
-    const conversionEstimate = currentExecutionMPS * GAME_CONFIG.conversionCost;
-    const holdingEstimate = Math.round(finishedProducts * PRODUCTION_CONFIG.holdingCostFinishedProduct);
+    const conversionEstimate = preExecuted ? preExecuted.conversionCost : currentExecutionMPS * GAME_CONFIG.conversionCost;
+    const holdingEstimate = preExecuted ? preExecuted.holdingCost : Math.round(finishedProducts * PRODUCTION_CONFIG.holdingCostFinishedProduct);
     const totalEstimate = conversionEstimate + holdingEstimate + selectedOption.cost;
 
     const handleSubmit = () => {
-        if (!isValid || isSubmitting) return;
+        if (!isValid || isSubmitting || draftModeReason) return;
         onSubmitDecision({
             mpsQuantity: mpsValue,
             capacityInvestment: selectedOption,
@@ -71,9 +83,20 @@ function ProductionScreen({ gameState, isSubmitting, onSubmitDecision, onBackToH
                 accentColor="#B86B11"
                 currentTurn={gameState.currentTurn}
                 totalTurns={totalTurns}
-                subtitle={`Execute saved Round ${currentGoal.targetTurn} run and lock Master Production Schedule for Round ${nextRound}`}
+                subtitle={preExecuted
+                    ? `Round ${currentGoal.targetTurn} shift complete · Lock Master Production Schedule for Round ${nextRound}`
+                    : `Execute saved Round ${currentGoal.targetTurn} run and lock Master Production Schedule for Round ${nextRound}`}
                 onBack={onBackToHome}
             />
+
+            {draftModeReason && (
+                <div className="max-w-7xl mx-auto mb-5 px-4 py-3 rounded-xl bg-[#EAF1FA] border border-[#265C9B]/25 flex items-center gap-2.5 text-sm text-[#1B426E]">
+                    <Icon name="edit" size={16} className="shrink-0" />
+                    <span>
+                        <strong>Draft mode — {draftModeReason}.</strong> You can explore metrics and draft your Round {nextRound} MPS now; submit unlocks automatically once Sales submits.
+                    </span>
+                </div>
+            )}
 
             <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 animate-enter">
                 {/* Left Column: Current Execution & Stock */}
@@ -81,10 +104,10 @@ function ProductionScreen({ gameState, isSubmitting, onSubmitDecision, onBackToH
                     <div className="surface-card rounded-2xl p-5 space-y-4">
                         <div className="flex items-center justify-between">
                             <h2 className="font-display text-base font-medium text-[#1C1B18]">
-                                Executing this round
+                                {preExecuted ? 'Shift executed at round start' : 'Executing this round'}
                             </h2>
-                            <span className="stamp-badge text-xs px-2 py-0.5 rounded-md bg-[#EBE5D9] text-[#57524A]">
-                                Automatic
+                            <span className={`stamp-badge text-xs px-2 py-0.5 rounded-md ${preExecuted ? 'bg-[#E8F5EE] text-[#1E7E4E]' : 'bg-[#EBE5D9] text-[#57524A]'}`}>
+                                {preExecuted ? 'Complete' : 'Automatic'}
                             </span>
                         </div>
 
@@ -330,21 +353,23 @@ function ProductionScreen({ gameState, isSubmitting, onSubmitDecision, onBackToH
                     <button
                         type="button"
                         onClick={handleSubmit}
-                        disabled={!isValid || Boolean(isSubmitting)}
+                        disabled={!isValid || Boolean(isSubmitting) || Boolean(draftModeReason)}
                         className={`w-full py-3.5 px-5 rounded-xl font-medium text-base inline-flex items-center justify-center gap-2 transition-[background-color,transform] duration-150 ${
-                            isValid && !isSubmitting
+                            isValid && !isSubmitting && !draftModeReason
                                 ? 'bg-[#C84B24] hover:bg-[#A93D1B] text-white active:scale-[0.98]'
                                 : 'bg-[#DFD7C8] text-[#7A746A] cursor-not-allowed'
                         }`}
                     >
                         <span>
-                            {isSubmitting
-                                ? 'Submitting production plan...'
-                                : isValid
-                                    ? `Confirm Round ${nextRound} production plan`
-                                    : 'Enter valid MPS quantity'}
+                            {draftModeReason
+                                ? 'Waiting for Sales forecast...'
+                                : isSubmitting
+                                    ? 'Submitting production plan...'
+                                    : isValid
+                                        ? `Confirm Round ${nextRound} production plan`
+                                        : 'Enter valid MPS quantity'}
                         </span>
-                        {isValid && !isSubmitting && <Icon name="arrowRight" size={17} />}
+                        {isValid && !isSubmitting && !draftModeReason && <Icon name="arrowRight" size={17} />}
                     </button>
                 </div>
             </div>

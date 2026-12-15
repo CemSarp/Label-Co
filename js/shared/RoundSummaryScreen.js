@@ -251,6 +251,12 @@ function RoundSummaryScreen({ roundResults, gameState, sessionData, onContinue }
                             <span className="text-[#57524A]">Sales revenue ({r.sales.unitsSold.toLocaleString()} units)</span>
                             <span className="font-mono font-medium text-[#1E7E4E] tabular-nums">+₺{r.financials.revenue.toLocaleString()}</span>
                         </div>
+                        {(r.financials.salvageValue || 0) > 0 && (
+                            <div className="py-2.5 flex justify-between">
+                                <span className="text-[#57524A]">End-of-campaign inventory salvage credit</span>
+                                <span className="font-mono font-medium text-[#1E7E4E] tabular-nums">+₺{r.financials.salvageValue.toLocaleString()}</span>
+                            </div>
+                        )}
                         <div className="py-2.5 flex justify-between">
                             <span className="text-[#57524A]">
                                 Production cost (incl. ₺{(r.financials.finishedGoodsHolding || 0).toLocaleString()} finished goods holding)

@@ -225,11 +225,12 @@ var FirebaseService = {
                     throw new Error('This role has already submitted for the current round.');
                 }
 
-                // Parallel handoff: after Production submits, Purchasing and Logistics can work simultaneously
+                // Two-Track Parallelism:
+                //   Fulfillment Track (Round T): Logistics runs immediately at t=0
+                //   S&OP Planning Track (Round T+1): Sales -> Production -> Purchasing
                 var requiredRoles = {
                     production: ['sales'],
-                    purchasing: ['production'],
-                    logistics: ['production']
+                    purchasing: ['production']
                 }[role] || [];
                 for (var i = 0; i < requiredRoles.length; i++) {
                     if (!data.submissions || !data.submissions[requiredRoles[i]]) {

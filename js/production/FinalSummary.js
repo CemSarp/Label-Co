@@ -9,6 +9,8 @@ function FinalSummary({ gameState, onRestart }) {
 
     const f = gameState.financials;
     const totalRevenue = f.revenueHistory.reduce((sum, r) => sum + r.total, 0);
+    const totalSalvageCredit = f.revenueHistory.reduce((sum, r) => sum + (r.salvage || 0), 0);
+    const totalSalesRevenue = totalRevenue - totalSalvageCredit;
     const totalCosts = f.costHistory.reduce((sum, c) => sum + c.total, 0);
     const totalProdCosts = f.costHistory.reduce((sum, c) => sum + (c.production || 0), 0);
     const totalPurchCosts = f.costHistory.reduce((sum, c) => sum + (c.purchasing || 0), 0);
@@ -184,9 +186,15 @@ function FinalSummary({ gameState, onRestart }) {
                             </h2>
                             <dl className="divide-y divide-[#1C1B18]/10 text-sm">
                                 <div className="py-2 flex justify-between">
-                                    <dt className="text-[#57524A]">Total revenue</dt>
-                                    <dd className="font-mono font-medium text-[#1E7E4E] tabular-nums">+₺{totalRevenue.toLocaleString()}</dd>
+                                    <dt className="text-[#57524A]">Sales revenue</dt>
+                                    <dd className="font-mono font-medium text-[#1E7E4E] tabular-nums">+₺{totalSalesRevenue.toLocaleString()}</dd>
                                 </div>
+                                {totalSalvageCredit > 0 && (
+                                    <div className="py-2 flex justify-between">
+                                        <dt className="text-[#57524A]">Ending inventory salvage</dt>
+                                        <dd className="font-mono font-medium text-[#1E7E4E] tabular-nums">+₺{totalSalvageCredit.toLocaleString()}</dd>
+                                    </div>
+                                )}
                                 <div className="py-2 flex justify-between">
                                     <dt className="text-[#57524A]">Production</dt>
                                     <dd className="font-mono tabular-nums text-[#57524A]">-₺{totalProdCosts.toLocaleString()}</dd>

@@ -29,21 +29,21 @@ function ModeSelectScreen({ onSelectSinglePlayer, onSelectMultiplayer, firebaseR
         {
             code: '02',
             name: 'Production & MRP',
-            tag: 'Factory floor · Acts second',
+            tag: 'Planning track · Drafts anytime, submits after Sales',
             color: '#B86B11',
             icon: 'factory',
-            summary: 'Turns raw boxes and labels into finished goods on a one-round lag and sizes plant capacity for upcoming demand.',
+            summary: 'Plans next round’s Master Production Schedule and factory capacity while Round T’s locked shift runs automatically at round start.',
             decisions: [
-                'Automatically executes the Round T goal locked last round (capped by raw materials, plant capacity, 2% baseline scrap, and occasional floor disruptions).',
-                'Locks Round T+1 Master Production Schedule (MPS) and optional permanent capacity expansions (+100 to +500 units).'
+                'Review the completed Round T shift output (constrained by raw materials, plant capacity, 2% baseline scrap, and occasional floor disruptions).',
+                'Lock Round T+1 Master Production Schedule (MPS) and optional permanent capacity expansions (+100 to +500 units).'
             ],
-            handoff: 'Adds newly finished goods to warehouse stock for Logistics and hands the exact Round T+1 MRP material target to Purchasing.',
+            handoff: 'Hands the exact Round T+1 MRP material target to Purchasing; finished goods from Round T’s shift are already live for Logistics.',
             tradeoff: 'Overproducing incurs ₺2.20/unit/round finished-goods holding cost; underproducing leaves customer orders unfulfilled.'
         },
         {
             code: '03',
             name: 'Purchasing & EOQ',
-            tag: 'Procurement · Parallel after Production',
+            tag: 'Planning track · Drafts anytime, submits after Production',
             color: '#265C9B',
             icon: 'shoppingCart',
             summary: 'Replenishes raw boxes and labels before lead times starve the factory, balancing setup fees against warehouse space.',
@@ -57,10 +57,10 @@ function ModeSelectScreen({ onSelectSinglePlayer, onSelectMultiplayer, firebaseR
         {
             code: '04',
             name: 'Logistics & Dispatch',
-            tag: 'Distribution · Parallel after Production',
+            tag: 'Fulfillment track · Active immediately at round start',
             color: '#C84B24',
             icon: 'truck',
-            summary: 'Dispatches your owned truck fleet from northwest Istanbul to deliver Round T customer orders across Anatolia.',
+            summary: 'Runs in parallel with the S&OP planning chain, dispatching your owned truck fleet from northwest Istanbul across Anatolia.',
             decisions: [
                 'Assign cities on the Turkey map to Small (600 cap, 4 stops) and Big (1,200 cap, 8 stops) trucks within the 40-hour round-trip limit.',
                 'Tune cruise speed (40–100 km/h), use Clarke-Wright route savings (Guided mode), or buy permanent trucks for your garage.'
@@ -72,24 +72,24 @@ function ModeSelectScreen({ onSelectSinglePlayer, onSelectMultiplayer, firebaseR
 
     const roundSteps = [
         {
-            step: 'Step 01',
-            title: 'Sales forecasts Round T+1',
-            detail: 'Reads past demand history and next-round market bulletins to lock Round T+1 forecast and market strategy.'
+            step: 'Round Start',
+            title: 'Automatic factory shift & arrivals',
+            detail: 'Supplier shipments arrive and the plant automatically runs last round’s locked MPS so finished stock is final at t=0.'
         },
         {
-            step: 'Step 02',
-            title: 'Production runs Round T & plans T+1',
-            detail: 'Converts raw stock (1 box + 1 label = 1 finished unit) for Round T, then sets Round T+1 MPS and plant capacity.'
+            step: 'Track A (Now)',
+            title: 'Logistics dispatches Round T',
+            detail: 'Starts immediately at round start with zero waiting — routing trucks across Turkey to deliver Round T’s realized city orders.'
         },
         {
-            step: 'Step 03',
-            title: 'Purchasing & Logistics work in parallel',
-            detail: 'Purchasing replenishes raw materials for T+1 while Logistics routes Round T finished goods across Turkey simultaneously.'
+            step: 'Track B (Next)',
+            title: 'Sales → Production → Purchasing',
+            detail: 'Runs simultaneously with Logistics to plan Round T+1. Waiting roles can open their desks in Draft Mode while upstream locks in.'
         },
         {
-            step: 'Step 04',
-            title: 'Ledger settlement & board checkpoints',
-            detail: 'Revenue, costs, fixed overhead (₺16k), and net worth reconcile. Every 4th round opens a ₺25,000 team investment vote.'
+            step: 'Round Close',
+            title: 'Ledger, board votes & final salvage',
+            detail: 'Reconciles revenue, overhead (₺16k), and net worth. Every 4th round opens a ₺25k board vote; final round credits ending inventory salvage.'
         }
     ];
 
@@ -429,7 +429,7 @@ function ModeSelectScreen({ onSelectSinglePlayer, onSelectMultiplayer, firebaseR
                                 </h3>
                             </div>
                             <span className="stamp-badge text-xs px-2.5 py-1 rounded-md bg-white/10 text-[#D8D1C4]">
-                                Sales → Production → Purchasing ∥ Logistics
+                                Logistics ∥ (Sales → Production → Purchasing)
                             </span>
                         </div>
 

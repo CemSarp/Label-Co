@@ -3,9 +3,17 @@ const crypto = require('node:crypto');
 const TOKEN_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
 
 function getSigningSecret() {
-    const secret = process.env.ADMIN_SESSION_SECRET || process.env.ADMIN_PIN || '';
-    if (!secret) return null;
-    return crypto.createHash('sha256').update(`label-co-admin:${secret}`).digest();
+    const dedicatedSecret = process.env.ADMIN_SESSION_SECRET || '';
+    if (dedicatedSecret) {
+        return crypto.createHash('sha256').update(`label-co-admin:${dedicatedSecret}`).digest();
+    }
+    // In production, never derive the HMAC signing key from ADMIN_PIN (prevents offline PIN brute force)
+    if (process.env.VERCEL_ENV === 'production') {
+        return null;
+    }
+    const devFallback = process.env.ADMIN_PIN || '';
+    if (!devFallback) return null;
+    return crypto.createHash('sha256').update(`label-co-admin:${devFallback}`).digest();
 }
 
 function sendJson(res, statusCode, payload, extraHeaders) {
@@ -60,11 +68,11 @@ async function parseJsonBody(req) {
     return rawBody ? JSON.parse(rawBody) : {};
 }
 
+// Constant-time comparison with fixed-length SHA-256 digests so secret length never leaks via timing
 function safeEqual(a, b) {
-    const left = Buffer.from(String(a || ''), 'utf8');
-    const right = Buffer.from(String(b || ''), 'utf8');
-    if (left.length !== right.length) return false;
-    return crypto.timingSafeEqual(left, right);
+    const leftHash = crypto.createHash('sha256').update(String(a || ''), 'utf8').digest();
+    const rightHash = crypto.createHash('sha256').update(String(b || ''), 'utf8').digest();
+    return crypto.timingSafeEqual(leftHash, rightHash);
 }
 
 function issueAdminToken(nowMs = Date.now()) {

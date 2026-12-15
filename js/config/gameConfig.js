@@ -24,7 +24,12 @@ const GameConfig = {
         fixedOverheadPerRound: 16000,   // Facility rent, base labor & fleet upkeep per round (₺)
         conversionCost: 12,             // Assembly cost per finished unit (₺)
         scrapProbability: 0.05,
-        scrapAmount: 0.02               // 2% baseline scrap rate
+        scrapAmount: 0.02,              // 2% baseline scrap rate
+        salvageRates: {                 // Final-round ending inventory credit (~50% direct value)
+            box: 4.5,
+            label: 2.25,
+            finishedProduct: 18
+        }
     },
 
     // -------------------------------------------------------------------------
@@ -672,7 +677,8 @@ function createInitialGameState(options) {
         production: {
             currentGoal: createEmptyProductionGoal(1),
             nextGoal: null,
-            lastExecutedGoal: null
+            lastExecutedGoal: null,
+            currentExecution: null
         },
 
         productionMRP: createEmptyProductionGoal(2),

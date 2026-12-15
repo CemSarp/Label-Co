@@ -25,11 +25,23 @@ function HomeScreen({
     const isLogisticsDone = isMultiplayer ? Boolean(sessionData && sessionData.submissions && sessionData.submissions.logistics) : Boolean(completedModules && completedModules.logistics);
     const allDone = isSalesDone && isProductionDone && isPurchasingDone && isLogisticsDone;
 
-    // Parallel handoff in multiplayer: Sales -> Production -> (Purchasing & Logistics in parallel)
+    // Two-Track Parallelism:
+    //   Fulfillment Track (Round T): Logistics runs immediately at t=0
+    //   S&OP Planning Track (Round T+1): Sales -> Production -> Purchasing
+    // Waiting roles (Production / Purchasing) can still open their desk in Draft Mode.
     const canAccessSales = !isMultiplayer || myRole === 'sales';
-    const canAccessProduction = !isMultiplayer || (myRole === 'production' && isSalesDone);
-    const canAccessPurchasing = !isMultiplayer || (myRole === 'purchasing' && isProductionDone);
-    const canAccessLogistics = !isMultiplayer || (myRole === 'logistics' && isProductionDone);
+    const canAccessProduction = !isMultiplayer || myRole === 'production';
+    const canAccessPurchasing = !isMultiplayer || myRole === 'purchasing';
+    const canAccessLogistics = !isMultiplayer || myRole === 'logistics';
+    const isProductionDraft = Boolean(isMultiplayer && myRole === 'production' && !isSalesDone);
+    const isPurchasingDraft = Boolean(isMultiplayer && myRole === 'purchasing' && !isProductionDone);
+    const shiftExecution = gameState && gameState.production && gameState.production.currentExecution;
+    const showShiftSummary = Boolean(
+        shiftExecution &&
+        shiftExecution.executedAtRoundStart &&
+        shiftExecution.targetTurn === currentTurn &&
+        shiftExecution.mpsQuantity > 0
+    );
 
     const getPlayerForRole = (role) => {
         if (!isMultiplayer || !sessionData || !sessionData.players) return null;
@@ -80,13 +92,16 @@ function HomeScreen({
             id: 'production',
             step: '02',
             title: 'Production & MRP',
-            subtitle: `Execute Round ${currentTurn} goal (${savedCurrentGoal.toLocaleString()} units) and plan Round ${currentTurn + 1}`,
+            subtitle: showShiftSummary
+                ? `Round ${currentTurn} shift complete (${shiftExecution.actualProduction.toLocaleString()}u produced) · Plan Round ${currentTurn + 1} MPS`
+                : `Plan Round ${currentTurn + 1} Master Production Schedule and plant capacity`,
             icon: 'factory',
             accent: '#B86B11',
             done: isProductionDone,
             canAccess: canAccessProduction,
-            waitingLabel: myRole === 'production' ? 'Waiting for Sales' : null,
-            actionLabel: 'Open factory floor',
+            isDraft: isProductionDraft,
+            waitingLabel: isProductionDraft ? 'Draft (waiting Sales)' : null,
+            actionLabel: isProductionDraft ? 'Open draft desk' : 'Open factory floor',
             onClick: onStartTurn,
             handoffLabel: savedNextGoal > 0 ? `Saved Round ${currentTurn + 1} MPS` : 'Plant capacity',
             handoffValue: savedNextGoal > 0 ? `${savedNextGoal.toLocaleString()} units` : `${(gameState ? gameState.capacity : 1400).toLocaleString()} units`
@@ -100,8 +115,9 @@ function HomeScreen({
             accent: '#265C9B',
             done: isPurchasingDone,
             canAccess: canAccessPurchasing,
-            waitingLabel: myRole === 'purchasing' ? 'Waiting for Production' : null,
-            actionLabel: 'Open procurement desk',
+            isDraft: isPurchasingDraft,
+            waitingLabel: isPurchasingDraft ? 'Draft (waiting Production)' : null,
+            actionLabel: isPurchasingDraft ? 'Open draft desk' : 'Open procurement desk',
             onClick: onGoToPurchasing,
             handoffLabel: 'Raw materials in warehouse',
             handoffValue: `${boxes.toLocaleString()} box · ${labels.toLocaleString()} lbl`
@@ -110,12 +126,13 @@ function HomeScreen({
             id: 'logistics',
             step: '04',
             title: 'Logistics & Dispatch',
-            subtitle: `Dispatch trucks across Turkey to deliver Round ${currentTurn} customer orders (${activeCityDemand.toLocaleString()} units)`,
+            subtitle: `Fulfillment track (active immediately) · Deliver Round ${currentTurn} city orders (${activeCityDemand.toLocaleString()} units)`,
             icon: 'truck',
             accent: '#C84B24',
             done: isLogisticsDone,
             canAccess: canAccessLogistics,
-            waitingLabel: myRole === 'logistics' ? 'Waiting for Production' : null,
+            isDraft: false,
+            waitingLabel: null,
             actionLabel: 'Open dispatch map',
             onClick: onGoToLogistics,
             handoffLabel: 'Ready finished goods',
@@ -221,6 +238,37 @@ function HomeScreen({
                                 </div>
                             </div>
                         )}
+                    </section>
+                )}
+
+                {/* Round-Start Factory Shift Ticket (Two-Track Parallelism) */}
+                {showShiftSummary && (
+                    <section className={`px-5 py-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
+                        shiftExecution.crisis
+                            ? 'bg-[#FCEAE8] border-[#C23B32]/30 text-[#8F241D]'
+                            : 'bg-[#E8F5EE] border-[#1E7E4E]/25 text-[#145836]'
+                    }`}>
+                        <div className="flex items-start gap-3">
+                            <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0 ${
+                                shiftExecution.crisis ? 'bg-[#C23B32]' : 'bg-[#1E7E4E]'
+                            }`}>
+                                <Icon name={shiftExecution.crisis ? 'zap' : 'factory'} size={17} />
+                            </div>
+                            <div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-display text-sm font-medium text-[#1C1B18]">
+                                        Round {currentTurn} factory shift complete
+                                    </span>
+                                    <span className="stamp-badge text-[11px] px-2 py-0.5 rounded bg-white/70 text-[#1C1B18] tabular-nums">
+                                        +{shiftExecution.actualProduction.toLocaleString()} finished units
+                                    </span>
+                                </div>
+                                <p className="text-xs mt-0.5">
+                                    Planned {shiftExecution.mpsQuantity.toLocaleString()} → Effective {shiftExecution.effectiveMPS.toLocaleString()} · Scrap {shiftExecution.scrap.toLocaleString()}u
+                                    {shiftExecution.crisis ? ` · Crisis: ${shiftExecution.crisis.name} (${shiftExecution.crisis.effect})` : ' · Stock is live for Logistics dispatch now.'}
+                                </p>
+                            </div>
+                        </div>
                     </section>
                 )}
 
@@ -334,7 +382,7 @@ function HomeScreen({
                             Department stations
                         </h2>
                         <p className="text-xs text-[#7A746A]">
-                            Handoff flow: Sales → Production → Purchasing &amp; Logistics (parallel)
+                            Two-track flow: Fulfillment (Logistics) ∥ S&amp;OP Planning (Sales → Production → Purchasing)
                         </p>
                     </div>
 
@@ -348,6 +396,13 @@ function HomeScreen({
                                 statusBadge = (
                                     <span className="stamp-badge whitespace-nowrap shrink-0 inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-md bg-[#E8F5EE] text-[#1E7E4E]">
                                         <Icon name="check" size={13} /> Submitted
+                                    </span>
+                                );
+                            } else if (station.isDraft) {
+                                statusBadge = (
+                                    <span className="stamp-badge whitespace-nowrap shrink-0 inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-md bg-[#EAF1FA] text-[#265C9B]">
+                                        <Icon name="edit" size={12} />
+                                        {station.waitingLabel}
                                     </span>
                                 );
                             } else if (!station.canAccess) {
