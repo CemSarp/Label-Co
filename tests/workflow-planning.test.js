@@ -68,6 +68,9 @@ const firebaseModules = loadBrowserModules(
 
 const verifyPinHandler = require(path.join(root, 'api/verify-instructor-pin.js'));
 const verifySessionHandler = require(path.join(root, 'api/verify-admin-session.js'));
+const adminClassHandler = require(path.join(root, 'api/admin/class.js'));
+const classRosterHandler = require(path.join(root, 'api/class-roster.js'));
+const firebaseAdmin = require(path.join(root, 'api/_firebaseAdmin.js'));
 
 function assertPlainDeepEqual(actual, expected) {
     assert.deepStrictEqual(
@@ -389,6 +392,21 @@ async function testAdminPinRateLimitingAndSignedSessionToken() {
     const resBlocked = makeRes();
     await verifyPinHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.9' }, body: { pin: '4910' } }, resBlocked);
     assert.strictEqual(resBlocked.statusCode, 429);
+
+    // Admin class API rejects unauthenticated requests with 401
+    const resAdminNoAuth = makeRes();
+    await adminClassHandler({ method: 'POST', headers: {}, body: { action: 'cleanupOldSessions' } }, resAdminNoAuth);
+    assert.strictEqual(resAdminNoAuth.statusCode, 401);
+
+    // Class roster API rejects malformed classCode with 400
+    const resRosterBad = makeRes();
+    await classRosterHandler({ method: 'GET', url: '/api/class-roster?classCode=BAD', headers: {} }, resRosterBad);
+    assert.strictEqual(resRosterBad.statusCode, 400);
+
+    // Firestore REST codec round-trips nested values cleanly
+    const encoded = firebaseAdmin.toFirestoreFields({ a: 1, b: 2.5, c: 'hi', d: true, e: null, f: [1, { x: 'y' }] });
+    const decoded = firebaseAdmin.fromFirestoreDocument({ name: 'projects/p/databases/(default)/documents/sessions/ABC123', fields: encoded });
+    assertPlainDeepEqual(decoded.data, { a: 1, b: 2.5, c: 'hi', d: true, e: null, f: [1, { x: 'y' }] });
 
     // Raw stream fallback still works
     const reqStream = new EventEmitter();

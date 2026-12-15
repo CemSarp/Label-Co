@@ -3,13 +3,85 @@
 
 var FirebaseService = {
     db: null,
+    auth: null,
+    currentUid: null,
+    adminToken: null,
+    isAdminAuth: false,
     initPromise: null,
+
+    ensureSignedIn: function () {
+        var self = this;
+        if (!self.auth) {
+            return Promise.resolve(self.currentUid || null);
+        }
+        if (self.auth.currentUser) {
+            self.currentUid = self.auth.currentUser.uid;
+            return Promise.resolve(self.currentUid);
+        }
+        return self.auth.signInAnonymously().then(function (cred) {
+            self.currentUid = cred && cred.user ? cred.user.uid : null;
+            return self.currentUid;
+        });
+    },
+
+    signInAsAdmin: function (adminToken, firebaseCustomToken) {
+        var self = this;
+        self.adminToken = adminToken || self.adminToken;
+        if (!firebaseCustomToken || !self.auth) {
+            return Promise.resolve(false);
+        }
+        return self.auth.signInWithCustomToken(firebaseCustomToken)
+            .then(function (cred) {
+                self.currentUid = cred && cred.user ? cred.user.uid : self.currentUid;
+                self.isAdminAuth = true;
+                return true;
+            })
+            .catch(function (err) {
+                console.warn('Admin Firebase Auth sign-in failed:', err && err.message);
+                return false;
+            });
+    },
+
+    signOutAdmin: function () {
+        var self = this;
+        self.adminToken = null;
+        self.isAdminAuth = false;
+        if (!self.auth) return Promise.resolve();
+        return self.auth.signOut()
+            .catch(function () {})
+            .then(function () {
+                return self.ensureSignedIn().catch(function () {});
+            });
+    },
+
+    callAdminApi: function (payload, tokenOverride) {
+        var token = tokenOverride || this.adminToken || '';
+        if (!token) {
+            return Promise.reject(new Error('Instructor admin session is required.'));
+        }
+        return fetch('/api/admin/class', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'Authorization': 'Bearer ' + token
+            },
+            body: JSON.stringify(payload)
+        }).then(function (res) {
+            return res.json().then(function (data) {
+                if (!res.ok) {
+                    throw new Error((data && data.error) || 'Admin request failed (' + res.status + ')');
+                }
+                return data;
+            });
+        });
+    },
 
     init: function () {
         var self = this;
 
         if (this.db) {
-            return Promise.resolve(true);
+            return this.ensureSignedIn().then(function () { return true; });
         }
 
         if (this.initPromise) {
@@ -40,6 +112,13 @@ var FirebaseService = {
                 } catch (settingsErr) {
                     // Settings may already be locked on a reused Firestore instance
                 }
+                if (typeof firebase.auth === 'function') {
+                    self.auth = firebase.auth();
+                    return self.ensureSignedIn().then(function () {
+                        console.log('FirebaseService initialized (Firestore + Auth)');
+                        return true;
+                    });
+                }
                 console.log('FirebaseService initialized (Firestore)');
                 return true;
             })
@@ -52,22 +131,13 @@ var FirebaseService = {
         return this.initPromise;
     },
 
-    checkGameLimit: function (numToAdd) {
-        var db = this.db;
-        return db.collection('sessions').get().then(function (snapshot) {
-            if (snapshot.size + numToAdd > 100) {
-                throw new Error('Global game limit reached (100). Use the Admin Panel to clean up old database sessions.');
-            }
-            return true;
-        });
-    },
-
     // Create a new independent multiplayer session
     createSession: function (instructorName, settings) {
+        var self = this;
         var db = this.db;
         var opts = settings || {};
 
-        return this.checkGameLimit(1).then(function () {
+        return self.ensureSignedIn().then(function () {
             var roomCode = generateRoomCode();
             var initialState = createInitialGameState({
                 totalTurns: opts.totalTurns,
@@ -105,6 +175,7 @@ var FirebaseService = {
     },
 
     joinSession: function (roomCode, playerName, role, forceJoin, expectedClassCode) {
+        var self = this;
         var db = this.db;
         var code = String(roomCode || '').trim().toUpperCase();
         var cleanName = String(playerName || '').trim();
@@ -113,34 +184,37 @@ var FirebaseService = {
         }
         var docRef = db.collection('sessions').doc(code);
 
-        return db.runTransaction(function (transaction) {
-            return transaction.get(docRef).then(function (doc) {
-                if (!doc.exists) {
-                    return { success: false, error: 'Room not found' };
-                }
-                var data = doc.data();
-                var allowedStatuses = ['lobby', 'waiting_for_instructor', 'playing', 'paused', 'voting'];
-                if (allowedStatuses.indexOf(data.status) === -1) {
-                    return { success: false, error: 'Cannot join this game right now' };
-                }
-                if (data.classCode && data.classCode !== expectedClassCode) {
-                    return { success: false, error: 'This room belongs to a class. Please join via the Join Class menu.' };
-                }
-                var players = data.players || {};
-                if (players[role] !== null && players[role] !== undefined) {
-                    if (!forceJoin) {
-                        return { success: false, error: 'Role taken', isTaken: true, currentName: players[role].name };
+        return self.ensureSignedIn().then(function (uid) {
+            return db.runTransaction(function (transaction) {
+                return transaction.get(docRef).then(function (doc) {
+                    if (!doc.exists) {
+                        return { success: false, error: 'Room not found' };
                     }
-                    if (cleanName.toLowerCase() !== String(players[role].name || '').trim().toLowerCase()) {
-                        return { success: false, error: 'Name mismatch. You must use the exact name (' + players[role].name + ') to reclaim this role.' };
+                    var data = doc.data();
+                    var allowedStatuses = ['lobby', 'waiting_for_instructor', 'playing', 'paused', 'voting'];
+                    if (allowedStatuses.indexOf(data.status) === -1) {
+                        return { success: false, error: 'Cannot join this game right now' };
                     }
-                }
+                    if (data.classCode && data.classCode !== expectedClassCode) {
+                        return { success: false, error: 'This room belongs to a class. Please join via the Join Class menu.' };
+                    }
+                    var players = data.players || {};
+                    if (players[role] !== null && players[role] !== undefined) {
+                        if (!forceJoin) {
+                            return { success: false, error: 'Role taken', isTaken: true, currentName: players[role].name };
+                        }
+                        if (cleanName.toLowerCase() !== String(players[role].name || '').trim().toLowerCase()) {
+                            return { success: false, error: 'Name mismatch. You must use the exact name (' + players[role].name + ') to reclaim this role.' };
+                        }
+                    }
 
-                var update = {};
-                update['players.' + role] = { name: cleanName };
-                update.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
-                transaction.update(docRef, update);
-                return { success: true, status: data.status, currentTurn: data.currentTurn };
+                    var slotPayload = uid ? { name: cleanName, uid: uid } : { name: cleanName };
+                    var update = {};
+                    update['players.' + role] = slotPayload;
+                    update.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
+                    transaction.update(docRef, update);
+                    return { success: true, status: data.status, currentTurn: data.currentTurn };
+                });
             });
         });
     },
@@ -597,58 +671,57 @@ var FirebaseService = {
     },
 
     // -------------------------------------------------------------------------
-    // CLASSROOM MODE / INSTRUCTOR ADMIN METHODS
+    // CLASSROOM MODE / SERVER-ENFORCED INSTRUCTOR ADMIN METHODS
     // -------------------------------------------------------------------------
 
-    createClass: function (instructorName, numTeams, settings) {
-        var db = this.db;
+    createClass: function (instructorName, numTeams, settings, adminToken) {
         var opts = settings || {};
+        var classCode = generateRoomCode();
+        var initialState = createInitialGameState({
+            classCode: classCode,
+            demandScenarioSeed: classCode,
+            totalTurns: opts.totalTurns,
+            advisorMode: opts.advisorMode,
+            eventsEnabled: opts.eventsEnabled
+        });
 
-        return this.checkGameLimit(numTeams).then(function () {
-            var classCode = generateRoomCode();
-            var batch = db.batch();
-            var initialState = createInitialGameState({
-                classCode: classCode,
-                demandScenarioSeed: classCode,
-                totalTurns: opts.totalTurns,
-                advisorMode: opts.advisorMode,
-                eventsEnabled: opts.eventsEnabled
-            });
+        return this.callAdminApi({
+            action: 'createClass',
+            classCode: classCode,
+            instructorName: instructorName,
+            numTeams: numTeams,
+            initialGameState: initialState
+        }, adminToken).then(function (res) {
+            return res.classCode;
+        });
+    },
 
-            for (var i = 1; i <= numTeams; i++) {
-                var roomCode = generateRoomCode();
-                var sessionRef = db.collection('sessions').doc(roomCode);
-                batch.set(sessionRef, {
-                    roomCode: roomCode,
-                    classCode: classCode,
-                    teamName: 'Team ' + i,
-                    instructorName: instructorName,
-                    demandScenarioSeed: classCode,
-                    status: 'waiting_for_instructor',
-                    currentTurn: 0,
-                    createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-                    players: { sales: null, production: null, purchasing: null, logistics: null },
-                    gameState: initialState,
-                    submissions: { sales: false, production: false, purchasing: false, logistics: false },
-                    votes: {}
-                });
-            }
-
-            return batch.commit().then(function () {
-                return classCode;
+    fetchClassRoster: function (classCode) {
+        var code = String(classCode || '').trim().toUpperCase();
+        if (!code) return Promise.resolve([]);
+        return fetch('/api/class-roster?classCode=' + encodeURIComponent(code), {
+            headers: { 'Accept': 'application/json' }
+        }).then(function (res) {
+            return res.json().then(function (data) {
+                if (!res.ok) {
+                    throw new Error((data && data.error) || 'Failed to load class roster');
+                }
+                return (data && data.teams) || [];
             });
         });
     },
 
     verifyClassExists: function (classCode) {
-        var code = String(classCode || '').trim().toUpperCase();
-        if (!code) return Promise.resolve(false);
-        return this.db.collection('sessions').where('classCode', '==', code).limit(1).get()
-            .then(function (snapshot) {
-                return !snapshot.empty;
+        return this.fetchClassRoster(classCode)
+            .then(function (teams) {
+                return teams.length > 0;
+            })
+            .catch(function () {
+                return false;
             });
     },
 
+    // Instructor-only live subscription (requires Firebase Auth custom claim `admin: true`)
     subscribeToClass: function (classCode, callback, onError) {
         var query = this.db.collection('sessions').where('classCode', '==', classCode);
         return query.onSnapshot(function (snapshot) {
@@ -663,70 +736,29 @@ var FirebaseService = {
         });
     },
 
-    startClassGames: function (classCode) {
-        var db = this.db;
-        return db.collection('sessions').where('classCode', '==', classCode).get()
-            .then(function (snapshot) {
-                var batch = db.batch();
-                snapshot.forEach(function (doc) {
-                    var data = doc.data();
-                    var p = data.players || {};
-                    var isEmpty = !p.sales && !p.production && !p.purchasing && !p.logistics;
-
-                    if (isEmpty) {
-                        batch.delete(doc.ref);
-                    } else {
-                        batch.update(doc.ref, {
-                            status: 'playing',
-                            currentTurn: 1,
-                            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                        });
-                    }
-                });
-                return batch.commit();
-            });
+    startClassGames: function (classCode, adminToken) {
+        return this.callAdminApi({
+            action: 'startClassGames',
+            classCode: classCode
+        }, adminToken);
     },
 
-    setClassPaused: function (classCode, paused) {
-        var db = this.db;
-        var fromStatus = paused ? 'playing' : 'paused';
-        var toStatus = paused ? 'paused' : 'playing';
-
-        return db.collection('sessions').where('classCode', '==', classCode).get()
-            .then(function (snapshot) {
-                var batch = db.batch();
-                var updated = 0;
-                snapshot.forEach(function (doc) {
-                    var data = doc.data();
-                    if (data.status === fromStatus) {
-                        batch.update(doc.ref, {
-                            status: toStatus,
-                            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                        });
-                        updated++;
-                    }
-                });
-                if (updated === 0) return 0;
-                return batch.commit().then(function () { return updated; });
-            });
+    setClassPaused: function (classCode, paused, adminToken) {
+        return this.callAdminApi({
+            action: 'setClassPaused',
+            classCode: classCode,
+            paused: Boolean(paused)
+        }, adminToken).then(function (res) {
+            return res.updatedCount || 0;
+        });
     },
 
-    cleanupOldSessions: function (currentClassCode) {
-        var db = this.db;
-        return db.collection('sessions').get()
-            .then(function (snapshot) {
-                if (snapshot.empty) return 0;
-                var batch = db.batch();
-                var count = 0;
-                snapshot.forEach(function (doc) {
-                    var data = doc.data();
-                    if (data.classCode !== currentClassCode) {
-                        batch.delete(doc.ref);
-                        count++;
-                    }
-                });
-                if (count === 0) return 0;
-                return batch.commit().then(function () { return count; });
-            });
+    cleanupOldSessions: function (currentClassCode, adminToken) {
+        return this.callAdminApi({
+            action: 'cleanupOldSessions',
+            currentClassCode: currentClassCode
+        }, adminToken).then(function (res) {
+            return res.deletedCount || 0;
+        });
     }
 };

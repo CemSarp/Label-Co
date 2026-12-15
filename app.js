@@ -312,12 +312,14 @@ function App() {
         };
         saveStoredAdminSession(nextSession);
         setAdminSession(nextSession);
+        FirebaseService.signInAsAdmin(authPayload.adminToken, authPayload.firebaseCustomToken);
     };
 
     const handleAdminSignOut = () => {
         saveStoredAdminSession(null);
         setAdminSession(null);
         setSessionInfo(null);
+        FirebaseService.signOutAdmin();
         setScreen('lobby');
     };
 
@@ -628,7 +630,12 @@ function App() {
                     setScreen('admin_panel');
                 }}
                 onInstructorAccess={(instructorName, numTeams, settings) => {
-                    return FirebaseService.createClass(instructorName, numTeams, settings)
+                    return FirebaseService.createClass(
+                        instructorName,
+                        numTeams,
+                        settings,
+                        adminSession && adminSession.token
+                    )
                         .then((classCode) => {
                             setSessionInfo({ classCode: classCode, isInstructor: true });
                             setScreen('admin_panel');

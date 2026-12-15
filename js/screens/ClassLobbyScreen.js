@@ -9,7 +9,9 @@ function ClassLobbyScreen({ classCode, onTeamJoined, onBack }) {
 
     useEffect(() => {
         if (!classCode) return;
+        let cancelled = false;
         const applyTeams = (updatedTeams) => {
+            if (cancelled) return;
             const sorted = [...updatedTeams].sort((a, b) =>
                 String(a.teamName || '').localeCompare(String(b.teamName || ''), undefined, { numeric: true })
             );
@@ -18,21 +20,32 @@ function ClassLobbyScreen({ classCode, onTeamJoined, onBack }) {
             setLoading(false);
         };
 
-        const unsubscribe = FirebaseService.subscribeToClass(classCode, applyTeams);
-        const refreshFromServer = () => {
-            if (document.visibilityState === 'visible' && typeof FirebaseService.fetchClassFromServer === 'function') {
-                FirebaseService.fetchClassFromServer(classCode).then(applyTeams).catch(() => {});
-            }
+        const loadRoster = () => {
+            FirebaseService.fetchClassRoster(classCode)
+                .then(applyTeams)
+                .catch((err) => {
+                    if (!cancelled) {
+                        setError((err && err.message) || 'Failed to load class roster');
+                        setLoading(false);
+                    }
+                });
         };
-        const timer = window.setInterval(refreshFromServer, 5000);
-        window.addEventListener('focus', refreshFromServer);
-        document.addEventListener('visibilitychange', refreshFromServer);
+
+        loadRoster();
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === 'visible') loadRoster();
+        }, 4000);
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') loadRoster();
+        };
+        window.addEventListener('focus', onVisible);
+        document.addEventListener('visibilitychange', onVisible);
 
         return () => {
+            cancelled = true;
             window.clearInterval(timer);
-            window.removeEventListener('focus', refreshFromServer);
-            document.removeEventListener('visibilitychange', refreshFromServer);
-            if (typeof unsubscribe === 'function') unsubscribe();
+            window.removeEventListener('focus', onVisible);
+            document.removeEventListener('visibilitychange', onVisible);
         };
     }, [classCode]);
 

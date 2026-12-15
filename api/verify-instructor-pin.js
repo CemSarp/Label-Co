@@ -4,6 +4,7 @@ const {
     safeEqual,
     issueAdminToken
 } = require('./_adminAuth');
+const { mintFirebaseCustomToken } = require('./_firebaseAdmin');
 
 // In-memory sliding-window brute-force throttle per client IP
 const MAX_ATTEMPTS = 5;
@@ -76,10 +77,12 @@ module.exports = async function handler(req, res) {
 
         clearFailures(clientKey);
         const session = issueAdminToken(nowMs);
+        const firebaseCustomToken = mintFirebaseCustomToken('instructor-admin', { admin: true });
         return sendJson(res, 200, {
             valid: true,
             adminToken: session.token,
-            expiresAt: session.expiresAt
+            expiresAt: session.expiresAt,
+            firebaseCustomToken: firebaseCustomToken || null
         });
     } catch (error) {
         const status = error && error.message === 'Request body too large' ? 413 : 400;

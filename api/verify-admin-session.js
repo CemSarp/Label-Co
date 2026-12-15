@@ -1,4 +1,5 @@
 const { sendJson, parseJsonBody, verifyAdminToken } = require('./_adminAuth');
+const { mintFirebaseCustomToken } = require('./_firebaseAdmin');
 
 module.exports = async function handler(req, res) {
     if (req.method !== 'POST' && req.method !== 'GET') {
@@ -25,7 +26,12 @@ module.exports = async function handler(req, res) {
             return sendJson(res, 401, { valid: false, reason: result.reason });
         }
 
-        return sendJson(res, 200, { valid: true, expiresAt: result.expiresAt });
+        const firebaseCustomToken = mintFirebaseCustomToken('instructor-admin', { admin: true });
+        return sendJson(res, 200, {
+            valid: true,
+            expiresAt: result.expiresAt,
+            firebaseCustomToken: firebaseCustomToken || null
+        });
     } catch (error) {
         return sendJson(res, 400, { valid: false, error: 'Invalid request' });
     }

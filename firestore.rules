@@ -17,16 +17,20 @@ rules_version = '2';
 //   - createdAt: timestamp (required, == request.time on create, IMMUTABLE)
 //   - updatedAt: timestamp (optional, == request.time whenever modified)
 //   - instructorName: string (optional, 1..50 chars)
-//   - classCode: string (optional, ^[A-Z0-9]{6}$, IMMUTABLE)
+//   - classCode: string (optional, ^[A-Z0-9]{6}$, IMMUTABLE; admin-only on create)
 //   - teamName: string (optional, 1..40 chars)
 //   - demandScenarioSeed: string (optional, 1..64 chars, IMMUTABLE)
 //   - players: map (required, exact 4 keys: sales, production, purchasing, logistics;
-//       each value is null or { name: string (1..30 chars) }; once claimed, a seat
-//       cannot be cleared or hijacked by a different name)
+//       each value is null or { name: string (1..30 chars), uid: string (1..128 chars) }
+//       (legacy { name: string (1..30 chars) } allowed only if unchanged);
+//       non-admin seat claim/reclaim must bind uid == request.auth.uid; once claimed,
+//       a seat cannot be cleared or hijacked by a different name)
 //   - submissions: map (required, exact 4 keys: sales, production, purchasing, logistics;
-//       each value is bool; all false on create and whenever turn advances/completes)
+//       each value is bool; all false on create and whenever turn advances/votes/completes;
+//       non-admin can only mark their own seated role as submitted)
 //   - votes: map | null (optional, empty map {} on create; keys subset of the 4 roles;
-//       each value is null or choice string 1..40 chars)
+//       each value is null or choice string 1..40 chars; during voting, non-admin can
+//       only modify votes[role] for a role bound to request.auth.uid)
 //   - gameState: map (required, <= 40 keys, validated core structures: currentTurn,
 //       inventory, financials.netWorth, completedModules, history, crisisLog,
 //       salesData, purchasing, logistics)
@@ -35,62 +39,31 @@ rules_version = '2';
 // Subcollection: sessions/{roomCode}/turns
 // Document ID: {turnId} — string integer "1".."20" (^([1-9]|1[0-9]|20)$)
 // Fields (all optional, at least 1 required, append-only / immutable once written):
-//   - salesDecision: map (optional, paired with salesSubmittedAt)
+//   - salesDecision: map (optional, paired with salesSubmittedAt; role-bound to sales uid)
 //   - salesSubmittedAt: timestamp (optional, == request.time when written)
-//   - productionDecision: map (optional, paired with productionSubmittedAt)
+//   - productionDecision: map (optional, paired with productionSubmittedAt; role-bound to production uid)
 //   - productionSubmittedAt: timestamp (optional, == request.time when written)
-//   - purchasingDecision: map (optional, paired with purchasingSubmittedAt)
+//   - purchasingDecision: map (optional, paired with purchasingSubmittedAt; role-bound to purchasing uid)
 //   - purchasingSubmittedAt: timestamp (optional, == request.time when written)
-//   - logisticsDecision: map (optional, paired with logisticsSubmittedAt)
+//   - logisticsDecision: map (optional, paired with logisticsSubmittedAt; role-bound to logistics uid)
 //   - logisticsSubmittedAt: timestamp (optional, == request.time when written)
-//   - results: map (optional, validated round results matching turnId)
+//   - results: map (optional, validated round results matching turnId; requires seated player or admin)
 //
 // All other collections and subcollections are DENIED by default.
 //
 // =============================================================================
-// Deployment Security Model & Production Hardening Guide
+// Authentication & Authorization Model
 // =============================================================================
 //
-// CURRENT CLASSROOM MODE (No Client Login):
-//   The web client currently connects directly with the Firebase Web SDK without
-//   Firebase Authentication so classroom students can join quickly by class code
-//   and display name. No PII (emails, phone numbers, accounts) is stored in
-//   Firestore. These rules enforce strict document ID formats, schema allowlists,
-//   CEL type checks, string/list/map size limits, field immutability, monotonic
-//   turn progression, valid status state transitions, seat-hijack protection,
-//   and append-only turn logs, while staying well below Firestore's 1,000-expression
-//   evaluation limit during multi-document transactions.
-//
-// HARDENING FOR UNTRUSTED / PUBLIC PRODUCTION ENVIRONMENTS:
-//   Before exposing this deployment broadly on the public internet, tighten
-//   authentication and instructor-only privileges using one of two approaches:
-//
-//   1. Firebase Authentication + Custom Claims (Recommended for Web SDK):
-//      - Enable Firebase Anonymous Auth for students (automatic on init) and
-//        issue a custom token with `{ admin: true }` from your verified server
-//        endpoint (e.g., /api/verify-instructor-pin) for instructors.
-//      - Require `isAuthenticated()` on all `read`, `create`, and `update` rules.
-//      - Lock instructor-only operations to `isAdmin()` (`request.auth.token.admin == true`):
-//          a) Session deletion (`cleanupOldSessions` & `startClassGames` empty-room pruning):
-//             change `allow delete` on `/sessions/{roomCode}` to `if isAdmin();`
-//          b) Pausing/resuming sessions (`status == 'paused'` transitions):
-//             require `isAdmin()` whenever `prevStatus == 'paused' || nextStatus == 'paused'`.
-//          c) Starting class games (`waiting_for_instructor` -> `playing`):
-//             require `isAdmin()` when `resource.data.status == 'waiting_for_instructor'
-//             && request.resource.data.status == 'playing'`.
-//          d) Creating classroom batches (`status == 'waiting_for_instructor'`):
-//             require `isAdmin()` on `create` when `'classCode' in request.resource.data`.
-//          e) Restrict `allow list` on `/sessions/{roomCode}` to `isAdmin()` or
-//             class-code-scoped authenticated queries, and move global session
-//             counting (`checkGameLimit`) to a Cloud Function or Admin API route.
-//
-//   2. Firebase Admin SDK Server Endpoints (Alternative for Admin Actions):
-//      - Move `createClass`, `startClassGames`, `cleanupOldSessions`, `checkGameLimit`,
-//        and pause/resume controls into authenticated Vercel/Cloud Functions endpoints
-//        using the Firebase Admin SDK (which bypasses client rules after verifying
-//        the signed instructor session token from `api/_adminAuth.js`).
-//      - Then set `allow delete: if false;` on `/sessions/{roomCode}` and disallow
-//        client-side `paused` and `waiting_for_instructor -> playing` transitions.
+// - All students sign in automatically via Firebase Anonymous Auth (`request.auth != null`).
+// - Verified instructors sign in via Firebase Custom Token with `{ admin: true }` custom claim.
+// - Server-enforced Admin API endpoints (`/api/admin/class`, `/api/class-roster`) run with
+//   the Firebase Admin SDK Service Account (which bypasses client rules).
+// - Client `list` on `sessions` and `turns` is restricted to `isAdmin()` only.
+// - Client `delete` on `sessions` and `turns` is unconditionally denied (`false`).
+// - Active gameplay mutations, investment votes, and turn decisions are bound to
+//   `request.auth.uid` via the session's `players` map, while staying well below
+//   Firestore's 1,000-expression CEL evaluation budget.
 // =============================================================================
 
 service cloud.firestore {
@@ -100,13 +73,16 @@ service cloud.firestore {
     // Helper Functions
     // =========================================================================
 
-    // Authentication & RBAC helpers (ready for Firebase Auth + custom claims hardening)
     function isAuthenticated() {
       return request.auth != null;
     }
 
+    function isAdminClaim() {
+      return request.auth.token.get('admin', false) == true;
+    }
+
     function isAdmin() {
-      return isAuthenticated() && request.auth.token.admin == true;
+      return isAuthenticated() && isAdminClaim();
     }
 
     function isValidStr(s, maxLen) {
@@ -122,22 +98,39 @@ service cloud.firestore {
       return turnId is string && turnId.matches('^([1-9]|1[0-9]|20)$');
     }
 
+    // Seat & role ownership helpers (bound to request.auth.uid)
+    function holdsRole(p, role) {
+      return p[role] != null && p[role].get('uid', '') == request.auth.uid;
+    }
+
+    function isSeatedPlayer(p) {
+      return holdsRole(p, 'sales') ||
+             holdsRole(p, 'production') ||
+             holdsRole(p, 'purchasing') ||
+             holdsRole(p, 'logistics');
+    }
+
     // Parent existence & active-turn lookup (single get() call, no redundant exists())
     function sessionExists(roomCode) {
       return exists(/databases/$(database)/documents/sessions/$(roomCode));
     }
 
-    function isSessionActiveForTurn(roomCode, turnId) {
+    function isAddedTurnKeysAuthorized(addedKeys, p) {
+      return isAdminClaim() || (
+        (!addedKeys.hasAny(['salesDecision']) || holdsRole(p, 'sales')) &&
+        (!addedKeys.hasAny(['productionDecision']) || holdsRole(p, 'production')) &&
+        (!addedKeys.hasAny(['purchasingDecision']) || holdsRole(p, 'purchasing')) &&
+        (!addedKeys.hasAny(['logisticsDecision']) || holdsRole(p, 'logistics')) &&
+        (!addedKeys.hasAny(['results']) || isSeatedPlayer(p))
+      );
+    }
+
+    function isSessionActiveAndAuthorizedForTurn(roomCode, turnId, addedKeys) {
       let s = get(/databases/$(database)/documents/sessions/$(roomCode));
       return s != null &&
              s.data.status in ['playing', 'voting'] &&
-             string(s.data.currentTurn) == turnId;
-    }
-
-    function isActiveTurnWriteAllowed(roomCode, turnId) {
-      return isValidRoomCode(roomCode) &&
-             isValidTurnId(turnId) &&
-             isSessionActiveForTurn(roomCode, turnId);
+             string(s.data.currentTurn) == turnId &&
+             isAddedTurnKeysAuthorized(addedKeys, s.data.players);
     }
 
     // =========================================================================
@@ -146,7 +139,9 @@ service cloud.firestore {
 
     function isValidPlayerSlot(s) {
       return s == null ||
-             (s is map && s.size() == 1 && isValidStr(s.name, 30));
+             (s is map && s.size() <= 2 &&
+              isValidStr(s.name, 30) &&
+              (s.size() == 1 || isValidStr(s.uid, 128)));
     }
 
     function isValidPlayers(p) {
@@ -209,10 +204,9 @@ service cloud.firestore {
              res.alerts is list && res.alerts.size() <= 20;
     }
 
-    // Shared Session Domain Validator (invoked on BOTH create and update)
-    function isValidSession(data, roomCode) {
+    // Shared Session Domain Validator (core fields; players & votes validated when created or modified)
+    function isValidSessionCore(data, roomCode) {
       let subs = data.submissions;
-      let votes = data.get('votes', null);
       let res = data.get('lastRoundResults', null);
       return data.keys().hasOnly([
                'roomCode', 'status', 'currentTurn', 'createdAt', 'updatedAt',
@@ -227,13 +221,18 @@ service cloud.firestore {
              isValidStr(data.get('instructorName', 'x'), 50) &&
              isValidStr(data.get('teamName', 'x'), 40) &&
              isValidStr(data.get('demandScenarioSeed', 'x'), 64) &&
-             isValidPlayers(data.players) &&
              subs is map && subs.size() == 4 &&
              subs.sales is bool && subs.production is bool &&
              subs.purchasing is bool && subs.logistics is bool &&
-             (votes == null || isValidVotes(votes)) &&
              isValidGameState(data.gameState) &&
              (res == null || isValidRoundResults(res));
+    }
+
+    function isValidSession(data, roomCode) {
+      let votes = data.get('votes', null);
+      return isValidSessionCore(data, roomCode) &&
+             isValidPlayers(data.players) &&
+             (votes == null || isValidVotes(votes));
     }
 
     // Session state-transition & update integrity validators
@@ -249,43 +248,80 @@ service cloud.firestore {
       return nextU == prev.get('updatedAt', null) || nextU == request.time;
     }
 
-    function isValidSlotKeep(prevSlot, nextSlot) {
-      return prevSlot == null ||
-             (nextSlot != null && nextSlot.name.lower() == prevSlot.name.lower());
+    function isValidSlotUpdate(prevSlot, nextSlot) {
+      return nextSlot == prevSlot ||
+             (nextSlot != null &&
+              nextSlot.get('uid', '') == request.auth.uid &&
+              (prevSlot == null || nextSlot.name.lower() == prevSlot.name.lower()));
     }
 
     function isValidPlayersUpdate(prevP, nextP) {
-      return isAdmin() ||
-             (isValidSlotKeep(prevP.sales, nextP.sales) &&
-              isValidSlotKeep(prevP.production, nextP.production) &&
-              isValidSlotKeep(prevP.purchasing, nextP.purchasing) &&
-              isValidSlotKeep(prevP.logistics, nextP.logistics));
-    }
-
-    function areSubmissionsMonotonic(prevS, nextS) {
-      return (!prevS.sales || nextS.sales) &&
-             (!prevS.production || nextS.production) &&
-             (!prevS.purchasing || nextS.purchasing) &&
-             (!prevS.logistics || nextS.logistics);
+      return isValidSlotUpdate(prevP.sales, nextP.sales) &&
+             isValidSlotUpdate(prevP.production, nextP.production) &&
+             isValidSlotUpdate(prevP.purchasing, nextP.purchasing) &&
+             isValidSlotUpdate(prevP.logistics, nextP.logistics);
     }
 
     function isValidTransition(ps, ns, pt, nt) {
-      let active = pt >= 1 && ps in ['playing', 'voting'];
-      return ps != 'completed' && (
-        (nt == pt && (
-          ns == ps ||
-          // Active round status transitions (playing/voting <-> paused/voting/playing/completed)
-          // HARDENING: gate `paused` transitions with `isAdmin()` when custom claims are enabled
-          (active && ns in ['paused', 'voting', 'completed', 'playing']) ||
-          (ps == 'paused' && ns in ['playing', 'voting'])
-        )) ||
-        (nt == pt + 1 && ns == 'playing' && (
-          active ||
-          // Launch from lobby or instructor waiting room (turn 0 -> 1)
-          // HARDENING: gate `waiting_for_instructor` -> `playing` with `isAdmin()`
-          (pt == 0 && ps in ['lobby', 'waiting_for_instructor'])
-        ))
+      return ps != 'completed' &&
+             ((ps != 'paused' && ns != 'paused') || isAdminClaim()) && (
+        (nt == pt && (ns == ps || (pt >= 1 && ns in ['paused', 'voting', 'completed', 'playing']))) ||
+        (nt == pt + 1 && ns == 'playing' && (pt >= 1 || ps == 'lobby' || (ps == 'waiting_for_instructor' && isAdminClaim())))
       );
+    }
+
+    function isValidSeatUpdate(prev, next, roomCode) {
+      return next.players != prev.players &&
+             next.status == prev.status &&
+             next.currentTurn == prev.currentTurn &&
+             next.submissions == prev.submissions &&
+             next.get('votes', null) == prev.get('votes', null) &&
+             next.get('lastRoundResults', null) == prev.get('lastRoundResults', null) &&
+             next.gameState.currentTurn == prev.gameState.currentTurn &&
+             next.gameState.completedModules == prev.gameState.completedModules &&
+             prev.status != 'completed' &&
+             (prev.status != 'paused' || isAdminClaim()) &&
+             isValidSessionCore(next, roomCode) &&
+             isValidPlayers(next.players) &&
+             areImmutableSessionFieldsUnchanged(prev, next) &&
+             isValidUpdatedAtUpdate(prev, next) &&
+             (isAdminClaim() || isValidPlayersUpdate(prev.players, next.players));
+    }
+
+    function isValidRoleVote(prev, next, role) {
+      return next.votes.get(role, null) == prev.get('votes', {}).get(role, null) ||
+             holdsRole(prev.players, role);
+    }
+
+    function isValidRoleSub(prev, next, role) {
+      return next.submissions[role] == prev.submissions[role] ||
+             (next.submissions[role] && holdsRole(prev.players, role));
+    }
+
+    function isValidGameplayUpdate(prev, next, roomCode) {
+      return (next.players == prev.players || (isAdminClaim() && isValidPlayers(next.players))) &&
+             (isAdminClaim() || isSeatedPlayer(prev.players)) &&
+             isValidSessionCore(next, roomCode) &&
+             areImmutableSessionFieldsUnchanged(prev, next) &&
+             isValidUpdatedAtUpdate(prev, next) &&
+             isValidTransition(prev.status, next.status, prev.currentTurn, next.currentTurn) &&
+             ((next.currentTurn > prev.currentTurn || next.status in ['voting', 'completed'])
+               ? areAllSubmissionsFalse(next.submissions)
+               : (next.submissions == prev.submissions || isAdminClaim() || (
+                   isValidRoleSub(prev, next, 'sales') &&
+                   isValidRoleSub(prev, next, 'production') &&
+                   isValidRoleSub(prev, next, 'purchasing') &&
+                   isValidRoleSub(prev, next, 'logistics')
+                 ))) &&
+             (next.get('votes', null) == prev.get('votes', null) ||
+              ((next.get('votes', null) == null || isValidVotes(next.votes)) &&
+               (isAdminClaim() ||
+                ((prev.status != 'voting' || next.status != 'voting') && next.votes is map && next.votes.size() == 0) ||
+                (prev.status == 'voting' && next.status == 'voting' && next.votes is map &&
+                 isValidRoleVote(prev, next, 'sales') &&
+                 isValidRoleVote(prev, next, 'production') &&
+                 isValidRoleVote(prev, next, 'purchasing') &&
+                 isValidRoleVote(prev, next, 'logistics')))));
     }
 
     function isValidSessionCreate(data, roomCode) {
@@ -293,6 +329,7 @@ service cloud.firestore {
              (!('classCode' in data) || isValidRoomCode(data.classCode)) &&
              isValidSession(data, roomCode) &&
              data.status in ['lobby', 'waiting_for_instructor'] &&
+             (isAdmin() || (data.status == 'lobby' && !('classCode' in data))) &&
              data.currentTurn == 0 &&
              data.createdAt == request.time &&
              !('updatedAt' in data) &&
@@ -300,20 +337,6 @@ service cloud.firestore {
              (!('votes' in data) || (data.votes is map && data.votes.size() == 0)) &&
              arePlayersEmpty(data.players) &&
              areAllSubmissionsFalse(data.submissions);
-    }
-
-    function isValidSessionUpdate(prev, next, roomCode) {
-      let pt = prev.currentTurn;
-      let nt = next.currentTurn;
-      let ns = next.status;
-      return isValidSession(next, roomCode) &&
-             areImmutableSessionFieldsUnchanged(prev, next) &&
-             isValidUpdatedAtUpdate(prev, next) &&
-             isValidTransition(prev.status, ns, pt, nt) &&
-             isValidPlayersUpdate(prev.players, next.players) &&
-             ((nt > pt || ns == 'completed')
-               ? areAllSubmissionsFalse(next.submissions)
-               : (ns == 'voting' || areSubmissionsMonotonic(prev.submissions, next.submissions)));
     }
 
     // Turn subcollection domain validators
@@ -369,45 +392,53 @@ service cloud.firestore {
     // =========================================================================
 
     match /sessions/{roomCode} {
-      // Single-room reads validate the 6-char roomCode format.
-      allow get: if isValidRoomCode(roomCode);
+      // Authenticated single-room reads only; validates the 6-char roomCode format.
+      allow get: if isAuthenticated() && isValidRoomCode(roomCode);
 
-      // Collection queries support class lobby (`where('classCode', '==', ...)`)
-      // and current client-side `checkGameLimit` / `cleanupOldSessions`.
-      // HARDENING: require `isAuthenticated()` or move global queries to Admin SDK.
-      allow list: if true;
+      // Collection queries are restricted to verified instructors only.
+      // Students load class rosters via `/api/class-roster?classCode=XXXXXX`.
+      allow list: if isAdmin();
 
       // Both create and update invoke the shared `isValidSession` domain validator.
-      allow create: if isValidSessionCreate(request.resource.data, roomCode);
+      allow create: if isAuthenticated() &&
+                       isValidSessionCreate(request.resource.data, roomCode);
 
-      allow update: if isValidSessionUpdate(resource.data, request.resource.data, roomCode);
+      // Path A: Seated gameplay / voting / admin lifecycle updates (players unchanged for non-admin).
+      allow update: if isAuthenticated() &&
+                       isValidGameplayUpdate(resource.data, request.resource.data, roomCode);
 
-      // Required by current client-side `startClassGames` (prunes empty rooms)
-      // and `cleanupOldSessions` (removes old sessions).
-      // HARDENING: replace with `allow delete: if isAdmin();` once Firebase Auth
-      // custom claims (`request.auth.token.admin == true`) are enabled, or set
-      // `allow delete: if false;` after moving cleanup to a Firebase Admin SDK endpoint.
-      allow delete: if isValidRoomCode(roomCode);
+      // Path B: Seat join/reclaim (any authenticated user; gameplay fields unchanged).
+      allow update: if isAuthenticated() &&
+                       isValidSeatUpdate(resource.data, request.resource.data, roomCode);
+
+      // Client-side deletion is disabled; admin cleanup runs via `/api/admin/class` (Admin SDK).
+      allow delete: if false;
 
       match /turns/{turnId} {
-        // Only allow single-document reads for turns belonging to an existing session.
-        allow get: if isValidRoomCode(roomCode) &&
+        // Authenticated single-document reads for turns belonging to an existing session.
+        allow get: if isAuthenticated() &&
+                      isValidRoomCode(roomCode) &&
                       isValidTurnId(turnId) &&
                       sessionExists(roomCode);
 
-        // App only fetches the active turn doc directly; deny bulk turn scraping.
+        // Bulk turn listing is restricted to verified instructors.
         allow list: if isAdmin();
 
-        // Create turn record on first role submission of the active round.
-        allow create: if isActiveTurnWriteAllowed(roomCode, turnId) &&
-                         isValidTurnCreate(request.resource.data, turnId);
+        // Create turn record on first role submission of the active round (role-bound to uid).
+        allow create: if isAuthenticated() &&
+                         isValidRoomCode(roomCode) &&
+                         isValidTurnId(turnId) &&
+                         isValidTurnCreate(request.resource.data, turnId) &&
+                         isSessionActiveAndAuthorizedForTurn(roomCode, turnId, request.resource.data.keys());
 
         // Append subsequent role decisions or round results without altering prior fields.
-        allow update: if isActiveTurnWriteAllowed(roomCode, turnId) &&
-                         isValidTurnUpdate(resource.data, request.resource.data, turnId);
+        allow update: if isAuthenticated() &&
+                         isValidRoomCode(roomCode) &&
+                         isValidTurnId(turnId) &&
+                         isValidTurnUpdate(resource.data, request.resource.data, turnId) &&
+                         isSessionActiveAndAuthorizedForTurn(roomCode, turnId, request.resource.data.diff(resource.data).addedKeys());
 
         // Turn decision history is immutable and never deleted by clients.
-        // HARDENING: keep `false` (or `isAdmin()` if server-side cascading cleanup runs via Web SDK).
         allow delete: if false;
       }
     }

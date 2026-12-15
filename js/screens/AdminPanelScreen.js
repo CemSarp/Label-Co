@@ -29,7 +29,10 @@ function AdminPanelScreen({ classCode, adminSession, onSessionInvalid, onSignOut
             .then(({ ok, payload }) => {
                 if (cancelled) return;
                 if (ok && payload && payload.valid) {
-                    setAuthState('verified');
+                    return FirebaseService.signInAsAdmin(adminSession.token, payload.firebaseCustomToken)
+                        .then(() => {
+                            if (!cancelled) setAuthState('verified');
+                        });
                 } else {
                     setAuthState('denied');
                 }
@@ -164,14 +167,14 @@ function AdminPanelScreen({ classCode, adminSession, onSessionInvalid, onSignOut
 
     const handleStartAll = () => {
         if (!window.confirm('Start the simulation for all seated teams? Empty teams will be deleted.')) return;
-        FirebaseService.startClassGames(classCode)
+        FirebaseService.startClassGames(classCode, adminSession && adminSession.token)
             .then(() => setStatusMessage('All seated teams started simultaneously.'))
             .catch((err) => setStatusMessage('Failed to start teams: ' + err.message));
     };
 
     const handleTogglePause = () => {
         const shouldPause = !anyPaused;
-        FirebaseService.setClassPaused(classCode, shouldPause)
+        FirebaseService.setClassPaused(classCode, shouldPause, adminSession && adminSession.token)
             .then((count) =>
                 setStatusMessage(
                     shouldPause
@@ -184,7 +187,7 @@ function AdminPanelScreen({ classCode, adminSession, onSessionInvalid, onSignOut
 
     const handleCleanup = () => {
         if (!window.confirm('Permanently delete all other multiplayer sessions in Firestore except this class?')) return;
-        FirebaseService.cleanupOldSessions(classCode)
+        FirebaseService.cleanupOldSessions(classCode, adminSession && adminSession.token)
             .then((count) => setStatusMessage(`Removed ${count} inactive session${count === 1 ? '' : 's'}.`))
             .catch((err) => setStatusMessage('Cleanup failed: ' + err.message));
     };
