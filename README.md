@@ -133,14 +133,18 @@ The hosted production version is live at **[https://label-and-co-sim.vercel.app]
 
 Solo mode runs completely client-side. To self-host **4-Player Rooms**, **Classroom Tournaments**, and the **Instructor Admin Panel**, deploy to Vercel (or run `vercel dev`) with Firebase Firestore and an instructor PIN.
 
-### Serverless Endpoints & Admin Security
+### Serverless Endpoints & Security Architecture
+All privileged classroom operations and multiplayer writes are enforced at the server and Firestore security-rule layers (never gated only by the React UI):
 - `GET /api/runtime-config` — Serves public Firebase web configuration from environment variables (`Cache-Control: no-store`).
-- `POST /api/verify-instructor-pin` — Rate-limited (`5` failed attempts per `15 min` per IP → `429 Retry-After`) constant-time `crypto.timingSafeEqual` PIN check that issues a **4-hour HMAC-SHA256 signed admin session token**.
+- `POST /api/verify-instructor-pin` — Rate-limited (`5` failed attempts per `15 min` per IP → `429 Retry-After`) constant-time SHA-256 `crypto.timingSafeEqual` PIN check that issues a **4-hour HMAC-SHA256 admin session token** plus an RS256 **Firebase Custom Auth Token** (`{ admin: true }`).
 - `GET / POST /api/verify-admin-session` — Server-side session token verification called on mount by `AdminPanelScreen` before exposing instructor controls.
-- `firestore.rules` — Schema-validated, default-deny Firestore security rules enforcing room-code formats, monotonic round progression, seat-hijack protection, append-only turn logs, and pause/vote state transitions.
+- `POST /api/admin/class` — HMAC-authenticated, server-enforced instructor endpoint (using the Firebase Service Account) for `createClass` (with server-side 100-session limit), `startClassGames`, `setClassPaused`, and `cleanupOldSessions`.
+- `GET /api/class-roster?classCode=XXXXXX` — Scoped student lobby lookup returning only minimal team/seat metadata for an exact 6-character class code (never exposing `gameState` or other rooms).
+- **Firebase Anonymous Auth + Hardened `firestore.rules`** — Every client authenticates automatically via Firebase Anonymous Auth (`request.auth != null`). Collection listing is restricted strictly to `isAdmin()`, client deletes are disabled (`allow delete: if false`), class creation/start/pause require `isAdmin()`, and player seats, round submissions, investment ballots, and `turns/{turnId}` decisions are cryptographically bound to `request.auth.uid`.
+- **Browser & Export Hardening** — `vercel.json` enforces `Content-Security-Policy` (`frame-ancestors 'none'`, `object-src 'none'`, `upgrade-insecure-requests`) and `X-Frame-Options: DENY`; `index.html` pins production React 18.3.1, Babel Standalone, and Firebase SDKs with **SHA-384 Subresource Integrity (SRI)** hashes; `AdminPanelScreen.js` neutralizes CSV formula injection (`=`, `+`, `-`, `@`).
 
 ### Required Environment Variables
-Copy `.env.example` or configure these variables in your Vercel project settings:
+Copy `.env.example` or configure these variables in your Vercel project settings (never commit real secrets to Git):
 
 ```env
 FIREBASE_API_KEY=
@@ -150,7 +154,9 @@ FIREBASE_STORAGE_BUCKET=
 FIREBASE_MESSAGING_SENDER_ID=
 FIREBASE_APP_ID=
 ADMIN_PIN=
-ADMIN_SESSION_SECRET=   # Optional dedicated HMAC signing secret (falls back to derived key from ADMIN_PIN)
+ADMIN_SESSION_SECRET=                   # Dedicated HMAC signing secret (required in production)
+FIREBASE_SERVICE_ACCOUNT_EMAIL=         # Firebase Admin service account email
+FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY_B64= # Base64-encoded service account PEM private key
 ```
 
 ```bash
@@ -172,15 +178,19 @@ Core domain logic is separated from React UI components into pure, unit-testable
 
 ```text
 graduating-project-simulation/
-├── index.html                          # Entry point, fonts, design tokens & script loader
-├── app.js                              # Thin React shell, routing, pause/vote overlays & Firestore listener
-├── firestore.rules                     # Production-grade Firestore schema & state-machine security rules
-├── vercel.json                         # Security & cache headers
+├── index.html                          # Entry point, fonts, design tokens & SRI-pinned script loader
+├── app.js                              # Thin React shell, routing, Draft Mode, pause/vote overlays & Firestore sync
+├── firestore.rules                     # Auth-gated, UID-bound & admin-RBAC Firestore security rules
+├── vercel.json                         # CSP, X-Frame-Options, security & cache headers
 ├── api/
-│   ├── _adminAuth.js                   # HMAC-SHA256 admin token signing/verification & JSON body helper
+│   ├── _adminAuth.js                   # HMAC-SHA256 admin token signing/verification & SHA-256 constant-time check
+│   ├── _firebaseAdmin.js               # Zero-dep Firebase Custom Token minter & Service Account Firestore REST helper
+│   ├── admin/
+│   │   └── class.js                    # POST server-enforced instructor actions (create/start/pause/cleanup)
+│   ├── class-roster.js                 # GET scoped class-code lobby roster (no gameState exposure)
 │   ├── runtime-config.js               # GET Firebase web config from env
-│   ├── verify-instructor-pin.js        # POST rate-limited constant-time PIN check -> signed token
-│   └── verify-admin-session.js         # GET/POST server-side admin token validation
+│   ├── verify-instructor-pin.js        # POST rate-limited PIN check -> HMAC token + Firebase Custom Token
+│   └── verify-admin-session.js         # GET/POST server-side admin token validation + Custom Token refresh
 ├── js/
 │   ├── config/
 │   │   ├── gameConfig.js               # Central economic rules, market events, suppliers, cities, state factory
@@ -218,7 +228,7 @@ graduating-project-simulation/
 │       ├── TurkeyMap.js                # Interactive Anatolian SVG route map
 │       └── LogisticsScreen.js          # Fleet garage, dispatch builder & truck purchases
 ├── tests/
-│   └── workflow-planning.test.js       # 12 comprehensive engine, router, sync & admin-security suites
+│   └── workflow-planning.test.js       # 14 comprehensive engine, two-track, sync & security test suites
 └── docs/
     ├── screenshots/                    # Verified desktop UI screenshots
     ├── SALES_MODULE.md
