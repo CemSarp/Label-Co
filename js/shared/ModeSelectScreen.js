@@ -1,4 +1,4 @@
-// Mode Selection Screen — Tabletop Supply Chain Game Entry with Campaign Setup
+// Mode Selection Screen — Tabletop Supply Chain Game Entry, Campaign Setup & Operations Manual
 function ModeSelectScreen({ onSelectSinglePlayer, onSelectMultiplayer, firebaseReady, notice, onDismissNotice }) {
     const [totalTurns, setTotalTurns] = useState(12);
     const [advisorMode, setAdvisorMode] = useState('guided'); // 'guided' | 'challenge'
@@ -11,6 +11,88 @@ function ModeSelectScreen({ onSelectSinglePlayer, onSelectMultiplayer, firebaseR
         { code: '04', name: 'Logistics', role: 'Anatolian VRP', metric: '20 cities', color: '#C84B24', icon: 'truck' }
     ];
 
+    const rolePlaybooks = [
+        {
+            code: '01',
+            name: 'Sales & Forecasting',
+            tag: 'Planning lead · Acts first',
+            color: '#1F7A6B',
+            icon: 'trendingUp',
+            summary: 'Sets the demand signal for next round and chooses commercial positioning across volume, price, and service quality.',
+            decisions: [
+                'Forecast Round T+1 total demand using Moving Average (N=1–10) or Exponential Smoothing (α=0.1–1.0).',
+                'Select next round market strategy: No Strategy (₺59), Discount (₺5,000, +8% demand, ₺53.10), or Premium (₺15,000, +15% demand, ₺67.85).'
+            ],
+            handoff: 'Passes the Round T+1 demand forecast directly to Production to anchor next round’s manufacturing plan.',
+            tradeoff: 'Forecast errors beyond a 5% tolerance trigger a ₺2/unit planning variance fee, while under-forecasting causes downstream stockouts.'
+        },
+        {
+            code: '02',
+            name: 'Production & MRP',
+            tag: 'Factory floor · Acts second',
+            color: '#B86B11',
+            icon: 'factory',
+            summary: 'Turns raw boxes and labels into finished goods on a one-round lag and sizes plant capacity for upcoming demand.',
+            decisions: [
+                'Automatically executes the Round T goal locked last round (capped by raw materials, plant capacity, 2% baseline scrap, and occasional floor disruptions).',
+                'Locks Round T+1 Master Production Schedule (MPS) and optional permanent capacity expansions (+100 to +500 units).'
+            ],
+            handoff: 'Adds newly finished goods to warehouse stock for Logistics and hands the exact Round T+1 MRP material target to Purchasing.',
+            tradeoff: 'Overproducing incurs ₺2.20/unit/round finished-goods holding cost; underproducing leaves customer orders unfulfilled.'
+        },
+        {
+            code: '03',
+            name: 'Purchasing & EOQ',
+            tag: 'Procurement · Parallel after Production',
+            color: '#265C9B',
+            icon: 'shoppingCart',
+            summary: 'Replenishes raw boxes and labels before lead times starve the factory, balancing setup fees against warehouse space.',
+            decisions: [
+                'Order boxes and labels from Alpha (1-round lead), Beta (2-round lead, volume tiers), or Delta (3-round lead, lowest unit cost), or skip.',
+                'Combine both materials with one vendor for a 10% bundle discount, and schedule Normal (+20%) or Large (+40%) warehouse upgrades.'
+            ],
+            handoff: 'Shipments enter raw inventory automatically when their arrival round opens, feeding future Production runs.',
+            tradeoff: 'Every order line costs a ₺1,000 setup fee, raw stock pays ₺1.00/box & ₺0.80/label holding, and exceeding 4,000 capacity adds a ₺5/unit overflow penalty.'
+        },
+        {
+            code: '04',
+            name: 'Logistics & Dispatch',
+            tag: 'Distribution · Parallel after Production',
+            color: '#C84B24',
+            icon: 'truck',
+            summary: 'Dispatches your owned truck fleet from northwest Istanbul to deliver Round T customer orders across Anatolia.',
+            decisions: [
+                'Assign cities on the Turkey map to Small (600 cap, 4 stops) and Big (1,200 cap, 8 stops) trucks within the 40-hour round-trip limit.',
+                'Tune cruise speed (40–100 km/h), use Clarke-Wright route savings (Guided mode), or buy permanent trucks for your garage.'
+            ],
+            handoff: 'Units sold equal min(actual city demand, finished goods on hand, units delivered) — directly generating the round’s cash revenue.',
+            tradeoff: 'Each undelivered unit incurs a ₺10 lost-sales penalty on top of lost revenue, while excessive speed increases fuel costs.'
+        }
+    ];
+
+    const roundSteps = [
+        {
+            step: 'Step 01',
+            title: 'Sales forecasts Round T+1',
+            detail: 'Reads past demand history and next-round market bulletins to lock Round T+1 forecast and market strategy.'
+        },
+        {
+            step: 'Step 02',
+            title: 'Production runs Round T & plans T+1',
+            detail: 'Converts raw stock (1 box + 1 label = 1 finished unit) for Round T, then sets Round T+1 MPS and plant capacity.'
+        },
+        {
+            step: 'Step 03',
+            title: 'Purchasing & Logistics work in parallel',
+            detail: 'Purchasing replenishes raw materials for T+1 while Logistics routes Round T finished goods across Turkey simultaneously.'
+        },
+        {
+            step: 'Step 04',
+            title: 'Ledger settlement & board checkpoints',
+            detail: 'Revenue, costs, fixed overhead (₺16k), and net worth reconcile. Every 4th round opens a ₺25,000 team investment vote.'
+        }
+    ];
+
     const voteRoundsText = totalTurns === 8
         ? 'R4'
         : totalTurns === 12
@@ -19,7 +101,7 @@ function ModeSelectScreen({ onSelectSinglePlayer, onSelectMultiplayer, firebaseR
 
     return (
         <div className="min-h-screen board-grid-bg flex flex-col">
-            <header className="w-full max-w-6xl mx-auto px-6 sm:px-8 pt-7 pb-4 flex items-center justify-between">
+            <header className="w-full max-w-6xl mx-auto px-6 sm:px-8 pt-7 pb-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                     <BrandMark size={30} />
                     <div>
@@ -29,13 +111,23 @@ function ModeSelectScreen({ onSelectSinglePlayer, onSelectMultiplayer, firebaseR
                         <span className="text-xs text-[#7A746A]">Supply chain simulation</span>
                     </div>
                 </div>
-                <span className="stamp-badge text-xs px-2.5 py-1 rounded-md bg-[#EBE5D9] text-[#57524A]">
-                    {totalTurns} rounds · ₺100,000 start
-                </span>
+                <div className="flex items-center gap-3">
+                    <a
+                        href="#operations-briefing"
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#57524A] hover:text-[#C84B24] transition-colors"
+                    >
+                        <Icon name="info" size={14} />
+                        <span>How to play &amp; roles</span>
+                    </a>
+                    <span className="stamp-badge text-xs px-2.5 py-1 rounded-md bg-[#EBE5D9] text-[#57524A]">
+                        {totalTurns} rounds · ₺100,000 start
+                    </span>
+                </div>
             </header>
 
-            <main className="flex-1 w-full max-w-6xl mx-auto px-6 sm:px-8 py-6 flex items-center">
-                <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center animate-enter">
+            <main className="flex-1 w-full max-w-6xl mx-auto px-6 sm:px-8 pt-6 pb-16 space-y-16">
+                {/* Above-the-Fold Hero: Launch Controls + Tabletop Dispatch Board */}
+                <section aria-label="Campaign launch" className="w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center animate-enter">
                     {/* Left Column: Title, Campaign Settings & Mode Launchers */}
                     <div className="lg:col-span-6 space-y-6">
                         <div className="space-y-3.5">
@@ -257,7 +349,275 @@ function ModeSelectScreen({ onSelectSinglePlayer, onSelectMultiplayer, firebaseR
                             </div>
                         </div>
                     </div>
-                </div>
+                </section>
+
+                {/* Detailed Operations Manual & Scenario Briefing */}
+                <section id="operations-briefing" aria-labelledby="briefing-heading" className="pt-10 border-t border-[#1C1B18]/12 space-y-10">
+                    <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                        <div className="space-y-1.5 max-w-2xl">
+                            <span className="stamp-badge inline-block text-[11px] px-2.5 py-0.5 rounded-md bg-[#EBE5D9] text-[#57524A]">
+                                Operations manual · ENS 491 simulation
+                            </span>
+                            <h2 id="briefing-heading" className="font-display text-2xl sm:text-3xl font-medium text-[#1C1B18] tracking-tight">
+                                How Label &amp; Co. works
+                            </h2>
+                            <p className="text-sm text-[#57524A] leading-relaxed">
+                                Everything your team needs before round one: the company scenario, scoring objective, one-round planning lag, and each department’s exact decisions.
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2 font-mono text-xs text-[#57524A] tabular-nums">
+                            <span className="px-3 py-1.5 rounded-lg bg-[#FDFBF7] border border-[#1C1B18]/10">1 box + 1 label = 1 unit</span>
+                            <span className="px-3 py-1.5 rounded-lg bg-[#FDFBF7] border border-[#1C1B18]/10">₺59 base price</span>
+                            <span className="px-3 py-1.5 rounded-lg bg-[#FDFBF7] border border-[#1C1B18]/10">₺16,000/R overhead</span>
+                        </div>
+                    </div>
+
+                    {/* 1. Scenario & Objective */}
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                        <article className="lg:col-span-7 surface-card rounded-2xl p-6 space-y-4">
+                            <div className="flex items-center gap-2.5">
+                                <span className="w-8 h-8 rounded-lg bg-[#1C1B18] text-[#F4F1EA] flex items-center justify-center shrink-0">
+                                    <Icon name="building" size={16} />
+                                </span>
+                                <h3 className="font-display text-lg font-medium text-[#1C1B18]">The scenario</h3>
+                            </div>
+                            <p className="text-sm text-[#57524A] leading-relaxed">
+                                You are the executive leadership team of <strong className="font-medium text-[#1C1B18]">Label &amp; Co.</strong>, a Turkish packaging manufacturer operating a single factory and dispatch depot in northwest Istanbul. Each round, retail and B2B orders materialize across up to 20 Anatolian cities while market demand grows gradually (+0.5% per round) with ±14% volatility and announced macro shocks.
+                            </p>
+                            <p className="text-sm text-[#57524A] leading-relaxed">
+                                You open with <span className="font-mono font-medium text-[#1C1B18] tabular-nums">₺100,000</span> in capital, <span className="font-mono font-medium text-[#1C1B18] tabular-nums">1,200</span> raw boxes, <span className="font-mono font-medium text-[#1C1B18] tabular-nums">1,200</span> raw labels, <span className="font-mono font-medium text-[#1C1B18] tabular-nums">2,000</span> finished goods, <span className="font-mono font-medium text-[#1C1B18] tabular-nums">1,400</span> units of plant capacity, a <span className="font-mono font-medium text-[#1C1B18] tabular-nums">4,000</span>-unit raw warehouse, and two owned delivery trucks. No single department can win alone — a bad forecast, late supplier order, or under-loaded truck ripples across the whole balance sheet.
+                            </p>
+                        </article>
+
+                        <article className="lg:col-span-5 surface-card rounded-2xl p-6 flex flex-col justify-between space-y-4">
+                            <div className="space-y-3">
+                                <div className="flex items-center gap-2.5">
+                                    <span className="w-8 h-8 rounded-lg bg-[#C84B24] text-white flex items-center justify-center shrink-0">
+                                        <Icon name="award" size={16} />
+                                    </span>
+                                    <h3 className="font-display text-lg font-medium text-[#1C1B18]">Objective &amp; scoring</h3>
+                                </div>
+                                <p className="text-sm text-[#57524A] leading-relaxed">
+                                    Grow company net worth while keeping customers supplied and operations lean. Final campaign performance is graded <span className="font-mono font-medium text-[#1C1B18]">A–F</span> on a round-scaled 0–100 composite index:
+                                </p>
+                            </div>
+
+                            <dl className="divide-y divide-[#1C1B18]/10 text-sm">
+                                <div className="py-2.5 flex items-center justify-between gap-3">
+                                    <dt className="text-[#57524A]">Net worth growth vs. ₺100k</dt>
+                                    <dd className="font-mono font-medium text-[#1C1B18] tabular-nums">60%</dd>
+                                </div>
+                                <div className="py-2.5 flex items-center justify-between gap-3">
+                                    <dt className="text-[#57524A]">Customer service level (fulfilled ÷ demand)</dt>
+                                    <dd className="font-mono font-medium text-[#1C1B18] tabular-nums">20%</dd>
+                                </div>
+                                <div className="py-2.5 flex items-center justify-between gap-3">
+                                    <dt className="text-[#57524A]">Forecast accuracy &amp; plant efficiency</dt>
+                                    <dd className="font-mono font-medium text-[#1C1B18] tabular-nums">20%</dd>
+                                </div>
+                            </dl>
+                        </article>
+                    </div>
+
+                    {/* 2. Round Architecture & One-Round Lag */}
+                    <div className="bg-[#1C1B18] text-[#F4F1EA] rounded-2xl p-6 sm:p-7 space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+                            <div>
+                                <p className="font-mono text-xs text-[#A69F93]">Core simulation logic</p>
+                                <h3 className="font-display text-xl font-medium text-white mt-0.5">
+                                    Inside every round: the one-round planning lag
+                                </h3>
+                            </div>
+                            <span className="stamp-badge text-xs px-2.5 py-1 rounded-md bg-white/10 text-[#D8D1C4]">
+                                Sales → Production → Purchasing ∥ Logistics
+                            </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                            {roundSteps.map((item) => (
+                                <div key={item.step} className="p-4 rounded-xl bg-white/[0.04] border border-white/10 space-y-2">
+                                    <span className="font-mono text-[11px] text-[#E8A44C] block">{item.step}</span>
+                                    <p className="font-display text-sm font-medium text-white leading-snug">{item.title}</p>
+                                    <p className="text-xs text-[#BEB7AA] leading-relaxed">{item.detail}</p>
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="rounded-xl bg-[#262520] border border-white/10 px-4 py-3.5 text-xs text-[#D8D1C4] flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                                <strong className="text-white">Why planning lags execution by one round:</strong> in Round T, your factory executes the schedule locked in Round T−1 and Logistics ships Round T’s actual city demand, while Sales, Production, and Purchasing prepare capacity and materials for Round T+1.
+                            </span>
+                        </div>
+                    </div>
+
+                    {/* 3. The Four Department Roles */}
+                    <div className="space-y-4">
+                        <div className="flex flex-wrap items-end justify-between gap-2">
+                            <div>
+                                <h3 className="font-display text-xl font-medium text-[#1C1B18]">The four department roles</h3>
+                                <p className="text-sm text-[#57524A] mt-0.5">
+                                    In Solo mode you command all four stations; in Team &amp; Classroom mode each player owns one station.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {rolePlaybooks.map((role) => (
+                                <article key={role.code} className="surface-card rounded-2xl p-6 flex flex-col justify-between space-y-4">
+                                    <div className="space-y-3.5">
+                                        <div className="flex items-start justify-between gap-3">
+                                            <div className="flex items-center gap-3">
+                                                <span
+                                                    className="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0"
+                                                    style={{ backgroundColor: role.color }}
+                                                >
+                                                    <Icon name={role.icon} size={18} />
+                                                </span>
+                                                <div>
+                                                    <span className="font-mono text-[11px] text-[#7A746A]">Station {role.code}</span>
+                                                    <h4 className="font-display text-lg font-medium text-[#1C1B18] leading-snug">
+                                                        {role.name}
+                                                    </h4>
+                                                </div>
+                                            </div>
+                                            <span className="stamp-badge text-[11px] px-2 py-0.5 rounded-md bg-[#EBE5D9] text-[#57524A] shrink-0">
+                                                {role.tag}
+                                            </span>
+                                        </div>
+
+                                        <p className="text-sm text-[#57524A] leading-relaxed">{role.summary}</p>
+
+                                        <ul className="space-y-1.5 text-xs text-[#1C1B18] leading-relaxed">
+                                            {role.decisions.map((line, idx) => (
+                                                <li key={idx} className="flex items-start gap-2">
+                                                    <span
+                                                        className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0"
+                                                        style={{ backgroundColor: role.color }}
+                                                    />
+                                                    <span>{line}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+
+                                    <div className="pt-3.5 border-t border-[#1C1B18]/10 space-y-2 text-xs">
+                                        <p className="text-[#57524A]">
+                                            <strong className="text-[#1C1B18] font-medium">Handoff:</strong> {role.handoff}
+                                        </p>
+                                        <p className="text-[#7A4406] bg-[#FDF3E3] border border-[#B4690E]/20 rounded-lg px-3 py-2">
+                                            <strong className="font-medium">Key trade-off:</strong> {role.tradeoff}
+                                        </p>
+                                    </div>
+                                </article>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* 4. Expandable Reference Sheet (Native <details> Accordion) */}
+                    <section aria-labelledby="reference-heading" className="space-y-3">
+                        <h3 id="reference-heading" className="font-display text-xl font-medium text-[#1C1B18]">
+                            Quick reference: economics, events &amp; classroom play
+                        </h3>
+
+                        <div className="space-y-2.5">
+                            <details className="briefing-item surface-card rounded-2xl px-5 py-4">
+                                <summary className="text-sm font-medium text-[#1C1B18]">
+                                    Supplier directory, lead times &amp; warehouse economics
+                                </summary>
+                                <div className="pt-4 mt-3 border-t border-[#1C1B18]/10 space-y-3 text-xs text-[#57524A]">
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-left border-collapse">
+                                            <thead>
+                                                <tr className="border-b border-[#1C1B18]/10 text-[#7A746A]">
+                                                    <th className="py-2 pr-3 font-medium">Supplier</th>
+                                                    <th className="py-2 px-3 font-medium text-right">Box price</th>
+                                                    <th className="py-2 px-3 font-medium text-right">Label price</th>
+                                                    <th className="py-2 px-3 font-medium text-right">Lead time</th>
+                                                    <th className="py-2 pl-3 font-medium">Volume discounts</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-[#1C1B18]/10 font-mono tabular-nums text-[#1C1B18]">
+                                                <tr>
+                                                    <td className="py-2 pr-3 font-sans font-medium">Alpha Supplies</td>
+                                                    <td className="py-2 px-3 text-right">₺11.00</td>
+                                                    <td className="py-2 px-3 text-right">₺5.50</td>
+                                                    <td className="py-2 px-3 text-right text-[#1E7E4E]">1 round</td>
+                                                    <td className="py-2 pl-3 font-sans text-[#57524A]">None (fast emergency supply)</td>
+                                                </tr>
+                                                <tr>
+                                                    <td className="py-2 pr-3 font-sans font-medium">Beta Materials</td>
+                                                    <td className="py-2 px-3 text-right">₺9.00</td>
+                                                    <td className="py-2 px-3 text-right">₺4.50</td>
+                                                    <td className="py-2 px-3 text-right text-[#B4690E]">2 rounds</td>
+                                                    <td className="py-2 pl-3 font-sans text-[#57524A]">1,500+ (−5%), 3,000+ (−10%)</td>
+                                                </tr>
+                                                <tr>
+                                                    <td className="py-2 pr-3 font-sans font-medium">Delta Traders</td>
+                                                    <td className="py-2 px-3 text-right">₺7.00</td>
+                                                    <td className="py-2 px-3 text-right">₺3.50</td>
+                                                    <td className="py-2 px-3 text-right text-[#C23B32]">3 rounds</td>
+                                                    <td className="py-2 pl-3 font-sans text-[#57524A]">4,000+ (−15%)</td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    <p className="leading-relaxed">
+                                        Ordering both boxes and labels from the same supplier in the same round earns an extra <strong className="text-[#1C1B18]">10% bundle discount</strong>. Every material order line carries a <span className="font-mono">₺1,000</span> setup fee. Raw warehouse capacity starts at <span className="font-mono">4,000</span> total units (boxes + labels); excess units pay <span className="font-mono">₺5/unit</span> overflow penalty per round.
+                                    </p>
+                                </div>
+                            </details>
+
+                            <details className="briefing-item surface-card rounded-2xl px-5 py-4">
+                                <summary className="text-sm font-medium text-[#1C1B18]">
+                                    Fleet specs, routing formula &amp; 40-hour dispatch cap
+                                </summary>
+                                <div className="pt-4 mt-3 border-t border-[#1C1B18]/10 space-y-2.5 text-xs text-[#57524A] leading-relaxed">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div className="p-3.5 rounded-xl bg-[#F4F1EA]">
+                                            <p className="font-medium text-[#1C1B18]">Small Truck</p>
+                                            <p className="font-mono tabular-nums mt-1">600 cap · 4 stops · ₺1,000 base + ₺2.50/km · Buy ₺9,000</p>
+                                        </div>
+                                        <div className="p-3.5 rounded-xl bg-[#F4F1EA]">
+                                            <p className="font-medium text-[#1C1B18]">Big Truck</p>
+                                            <p className="font-mono tabular-nums mt-1">1,200 cap · 8 stops · ₺2,500 base + ₺5.00/km · Buy ₺19,000</p>
+                                        </div>
+                                    </div>
+                                    <p>
+                                        Every route leaves and returns to Company Base in northwest Istanbul and must finish within <strong className="text-[#1C1B18]">40 hours</strong> (<span className="font-mono">distance / speed ≤ 40h</span>). Route operating cost follows <span className="font-mono text-[#1C1B18]">Base + Distance × Rate × (1 + (Speed − 70) / 100)</span>, so slower speeds save fuel on short loops while faster speeds unlock distant Anatolian cities.
+                                    </p>
+                                </div>
+                            </details>
+
+                            <details className="briefing-item surface-card rounded-2xl px-5 py-4">
+                                <summary className="text-sm font-medium text-[#1C1B18]">
+                                    Foreshadowed market events &amp; 4-round board investment votes
+                                </summary>
+                                <div className="pt-4 mt-3 border-t border-[#1C1B18]/10 space-y-2.5 text-xs text-[#57524A] leading-relaxed">
+                                    <p>
+                                        <strong className="text-[#1C1B18]">Market bulletins:</strong> when Market Events are enabled, macro shifts — such as Seasonal Packaging Surges (+18% demand), Raw Pulp Tightness (+20% supplier rates), Diesel Surcharges (+25% route cost), Port Congestion (+1 lead time), or Export Contracts (+12% demand &amp; +₺4/unit price) — are announced <strong className="text-[#1C1B18]">one round in advance</strong> so observant teams can pre-order stock, adjust forecasts, or tighten routes.
+                                    </p>
+                                    <p>
+                                        <strong className="text-[#1C1B18]">Board checkpoints:</strong> after every 4th round (R4, R8, R12, R16), teams vote on one <span className="font-mono">₺25,000</span> 4-round company upgrade — <strong className="text-[#1C1B18]">Market Research</strong> (−5pp volatility), <strong className="text-[#1C1B18]">Factory Modernization</strong> (+250 capacity, −1% scrap), <strong className="text-[#1C1B18]">Supplier Partnership</strong> (−15% prices, −1 lead time), or <strong className="text-[#1C1B18]">Fleet Upgrade</strong> (−20% route costs) — or conserve cash.
+                                    </p>
+                                </div>
+                            </details>
+
+                            <details className="briefing-item surface-card rounded-2xl px-5 py-4">
+                                <summary className="text-sm font-medium text-[#1C1B18]">
+                                    Multiplayer rooms, classroom tournaments &amp; instructor leaderboard
+                                </summary>
+                                <div className="pt-4 mt-3 border-t border-[#1C1B18]/10 space-y-2 text-xs text-[#57524A] leading-relaxed">
+                                    <p>
+                                        In <strong className="text-[#1C1B18]">Independent rooms</strong>, four players join with a 6-character code and take one department each. As soon as the fourth department submits its plan, the round resolves automatically and updates every teammate’s ledger in real time.
+                                    </p>
+                                    <p>
+                                        In <strong className="text-[#1C1B18]">Classroom tournaments</strong>, an instructor creates up to 40 teams sharing one deterministic market seed so every team faces identical demand curves and market events. Instructors monitor live standings by net worth, composite score, or service level, pause/resume the entire class for discussion, and export final grades to CSV.
+                                    </p>
+                                </div>
+                            </details>
+                        </div>
+                    </section>
+                </section>
             </main>
         </div>
     );

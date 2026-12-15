@@ -45,9 +45,14 @@ function App() {
     const [sessionInfo, setSessionInfo] = useState(null);
     const [sessionData, setSessionData] = useState(null);
     const [adminSession, setAdminSession] = useState(() => readStoredAdminSession());
+    const [isSubmittingTurn, setIsSubmittingTurn] = useState(false);
+    const [isResolvingRound, setIsResolvingRound] = useState(false);
 
     const currentTurnRef = React.useRef(gameState.currentTurn);
     const screenRef = React.useRef(screen);
+    const sessionStatusRef = React.useRef(null);
+    const hasHydratedRoomRef = React.useRef(false);
+    const resolvingTurnRef = React.useRef(null);
     const finalizingVoteRef = React.useRef(false);
 
     useEffect(() => {
@@ -59,6 +64,10 @@ function App() {
     }, [screen]);
 
     useEffect(() => {
+        sessionStatusRef.current = sessionData ? sessionData.status : null;
+    }, [sessionData]);
+
+    useEffect(() => {
         FirebaseService.init().then(function (ready) {
             setFirebaseReady(ready);
             if (!ready) {
@@ -67,46 +76,150 @@ function App() {
         });
     }, []);
 
-    // Single stable Firestore subscription per active multiplayer room
-    const activeRoomCode = gameMode === 'multi' && sessionInfo ? sessionInfo.roomCode : null;
-    useEffect(() => {
-        if (!activeRoomCode) return;
+    // Apply an authoritative Firestore session snapshot consistently across both live onSnapshot and server re-syncs
+    const applySessionSnapshot = React.useCallback((data) => {
+        if (!data) return;
+        const prevStatus = sessionStatusRef.current;
+        const isFirstHydration = !hasHydratedRoomRef.current;
+        hasHydratedRoomRef.current = true;
 
-        const unsubscribe = FirebaseService.subscribeToSession(activeRoomCode, (data) => {
-            setSessionData(data);
+        setSessionData(data);
 
-            if (data && data.gameState) {
-                if (data.status === 'completed') {
-                    setGameState(data.gameState);
-                    setRoundResults(data.lastRoundResults || null);
-                    setScreen('final');
-                } else if (data.status === 'voting') {
-                    setGameState(data.gameState);
-                    setRoundResults(data.lastRoundResults || null);
-                    if (screenRef.current !== 'round_summary' && screenRef.current !== 'investment_vote') {
-                        setScreen(data.lastRoundResults ? 'round_summary' : 'investment_vote');
-                    }
-                } else if (data.currentTurn > currentTurnRef.current) {
-                    finalizingVoteRef.current = false;
-                    setGameState(data.gameState);
-                    setRoundResults(data.lastRoundResults || null);
-                    setRoundDecisions({});
-                    // If returning from a synchronized investment vote, land straight on the new round's Operations Board
-                    if (screenRef.current === 'investment_vote') {
-                        setScreen('home');
-                    } else {
-                        setScreen(data.lastRoundResults ? 'round_summary' : 'home');
-                    }
-                } else if (data.currentTurn === currentTurnRef.current) {
-                    setGameState(data.gameState);
-                }
+        if (!data.gameState) return;
+
+        if (data.status === 'completed') {
+            resolvingTurnRef.current = null;
+            setIsResolvingRound(false);
+            setGameState(data.gameState);
+            setRoundResults(data.lastRoundResults || null);
+            // Let players inspect the final round summary before opening the campaign grade report
+            if (isFirstHydration || screenRef.current === 'final') {
+                setScreen('final');
+            } else if (screenRef.current !== 'round_summary') {
+                setScreen(data.lastRoundResults ? 'round_summary' : 'final');
             }
-        });
+            return;
+        }
+
+        if (data.status === 'voting') {
+            resolvingTurnRef.current = null;
+            setIsResolvingRound(false);
+            setGameState(data.gameState);
+            setRoundResults(data.lastRoundResults || null);
+            if (isFirstHydration) {
+                setScreen('investment_vote');
+            } else if (screenRef.current !== 'round_summary' && screenRef.current !== 'investment_vote') {
+                setScreen(data.lastRoundResults ? 'round_summary' : 'investment_vote');
+            }
+            return;
+        }
+
+        if (data.status === 'playing') {
+            // Rejoining an in-progress room (e.g. Round 3) lands straight on Operations Board
+            if (isFirstHydration && (screenRef.current === 'waitingRoom' || screenRef.current === 'lobby' || screenRef.current === 'class_lobby')) {
+                currentTurnRef.current = data.currentTurn;
+                setGameState(data.gameState);
+                setRoundResults(data.lastRoundResults || null);
+                setRoundDecisions({});
+                setScreen('home');
+                return;
+            }
+
+            // Transitioning out of lobby / waiting room into Round 1
+            if (screenRef.current === 'waitingRoom' && (prevStatus === 'lobby' || prevStatus === 'waiting_for_instructor' || isFirstHydration)) {
+                currentTurnRef.current = data.currentTurn;
+                setGameState(data.gameState);
+                setRoundResults(data.lastRoundResults || null);
+                setRoundDecisions({});
+                setScreen('home');
+                return;
+            }
+
+            // Round advanced (T -> T+1)
+            if (data.currentTurn > currentTurnRef.current) {
+                currentTurnRef.current = data.currentTurn;
+                finalizingVoteRef.current = false;
+                resolvingTurnRef.current = null;
+                setIsResolvingRound(false);
+                setGameState(data.gameState);
+                setRoundResults(data.lastRoundResults || null);
+                setRoundDecisions({});
+                // If returning from a synchronized investment vote, land straight on the new round's Operations Board
+                if (screenRef.current === 'investment_vote') {
+                    setScreen('home');
+                } else {
+                    setScreen(data.lastRoundResults ? 'round_summary' : 'home');
+                }
+                return;
+            }
+
+            if (data.currentTurn === currentTurnRef.current) {
+                setGameState(data.gameState);
+            }
+            return;
+        }
+
+        // Pre-game ('lobby' / 'waiting_for_instructor') or 'paused'
+        setGameState(data.gameState);
+    }, []);
+
+    // Single stable Firestore subscription per active multiplayer room + tab-focus & waiting-room server re-sync
+    const activeRoomCode = gameMode === 'multi' && sessionInfo ? sessionInfo.roomCode : null;
+
+    const syncActiveSessionNow = React.useCallback(() => {
+        if (!activeRoomCode || !FirebaseService.db) return Promise.resolve(null);
+        return FirebaseService.fetchSessionFromServer(activeRoomCode)
+            .then((fresh) => {
+                if (fresh) applySessionSnapshot(fresh);
+                return fresh;
+            })
+            .catch(() => null);
+    }, [activeRoomCode, applySessionSnapshot]);
+
+    useEffect(() => {
+        if (!activeRoomCode) {
+            hasHydratedRoomRef.current = false;
+            return;
+        }
+
+        hasHydratedRoomRef.current = false;
+        const unsubscribe = FirebaseService.subscribeToSession(activeRoomCode, applySessionSnapshot);
+
+        // Recover immediately from backgrounded tabs or network handoffs
+        const handleVisibilityOrFocus = () => {
+            if (document.visibilityState === 'visible') {
+                syncActiveSessionNow();
+            }
+        };
+        window.addEventListener('focus', handleVisibilityOrFocus);
+        document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
         return () => {
+            window.removeEventListener('focus', handleVisibilityOrFocus);
+            document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
             if (typeof unsubscribe === 'function') unsubscribe();
         };
-    }, [activeRoomCode]);
+    }, [activeRoomCode, applySessionSnapshot, syncActiveSessionNow]);
+
+    // Lightweight server-sync heartbeat while seated in Waiting Room or waiting on teammates in a round
+    useEffect(() => {
+        if (!activeRoomCode) return;
+        const shouldPollFallback =
+            screen === 'waitingRoom' ||
+            screen === 'home' ||
+            screen === 'investment_vote' ||
+            (sessionData && (sessionData.status === 'waiting_for_instructor' || sessionData.status === 'paused' || sessionData.status === 'voting'));
+        if (!shouldPollFallback) return;
+
+        const intervalMs = screen === 'waitingRoom' ? 4000 : 8000;
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                syncActiveSessionNow();
+            }
+        }, intervalMs);
+
+        return () => window.clearInterval(timer);
+    }, [activeRoomCode, screen, sessionData && sessionData.status, syncActiveSessionNow]);
 
     // Move from waiting room into home once the session enters playing state
     useEffect(() => {
@@ -115,7 +228,38 @@ function App() {
         }
     }, [sessionData, screen]);
 
+    const finalizeMultiplayerInvestmentVote = React.useCallback((roomCode, targetSession) => {
+        if (!targetSession || finalizingVoteRef.current) return;
+        finalizingVoteRef.current = true;
+
+        const latestState = targetSession.gameState || gameState;
+        const demandContext = targetSession.classCode
+            ? {
+                classCode: targetSession.classCode,
+                demandScenarioSeed: targetSession.demandScenarioSeed || latestState.demandScenarioSeed || targetSession.classCode
+            }
+            : {};
+
+        const winningInvestment = SimulationEngine.resolveTeamInvestmentVote(
+            targetSession.votes || {},
+            latestState,
+            roomCode
+        );
+        const nextState = SimulationEngine.applyInvestmentVoteAndAdvance(
+            latestState,
+            winningInvestment,
+            demandContext
+        );
+
+        FirebaseService.finalizeInvestmentVote(roomCode, nextState, targetSession.currentTurn)
+            .catch((err) => {
+                console.warn('Vote finalization skipped or failed:', err.message);
+                finalizingVoteRef.current = false;
+            });
+    }, [gameState]);
+
     // Auto-finalize synchronized 4-player investment vote once all seated roles have voted
+    // Coordinator runs immediately; any other seated voter acts as a 2.5s safety fallback if coordinator disconnected.
     useEffect(() => {
         if (gameMode !== 'multi' || !sessionInfo || !sessionData) return;
         if (sessionData.status !== 'voting' || finalizingVoteRef.current) return;
@@ -128,36 +272,19 @@ function App() {
         const allVoted = activeRoles.every((r) => Boolean(votes[r]));
         if (!allVoted) return;
 
-        // Designate the first seated role as tally coordinator to avoid duplicate transaction writes
         const coordinatorRole = activeRoles[0];
-        if (sessionInfo.role !== coordinatorRole) return;
+        if (sessionInfo.role === coordinatorRole) {
+            finalizeMultiplayerInvestmentVote(sessionInfo.roomCode, sessionData);
+            return;
+        }
 
-        finalizingVoteRef.current = true;
-        const latestState = sessionData.gameState || gameState;
-        const demandContext = sessionData.classCode
-            ? {
-                classCode: sessionData.classCode,
-                demandScenarioSeed: sessionData.demandScenarioSeed || latestState.demandScenarioSeed || sessionData.classCode
+        const fallbackTimer = window.setTimeout(() => {
+            if (!finalizingVoteRef.current) {
+                finalizeMultiplayerInvestmentVote(sessionInfo.roomCode, sessionData);
             }
-            : {};
-
-        const winningInvestment = SimulationEngine.resolveTeamInvestmentVote(
-            votes,
-            latestState,
-            sessionInfo.roomCode
-        );
-        const nextState = SimulationEngine.applyInvestmentVoteAndAdvance(
-            latestState,
-            winningInvestment,
-            demandContext
-        );
-
-        FirebaseService.finalizeInvestmentVote(sessionInfo.roomCode, nextState, sessionData.currentTurn)
-            .catch((err) => {
-                console.warn('Vote finalization skipped or failed:', err.message);
-                finalizingVoteRef.current = false;
-            });
-    }, [gameMode, sessionInfo, sessionData, gameState]);
+        }, 2500);
+        return () => window.clearTimeout(fallbackTimer);
+    }, [gameMode, sessionInfo, sessionData, finalizeMultiplayerInvestmentVote]);
 
     const handleSelectSinglePlayer = (settings) => {
         setUiNotice('');
@@ -218,71 +345,151 @@ function App() {
         }
     };
 
+    const handleResolveRoundMultiplayer = (turnOverride) => {
+        if (!sessionInfo || !sessionInfo.roomCode) return;
+        const roomCode = sessionInfo.roomCode;
+        const turn = Number(turnOverride) || (sessionData && sessionData.currentTurn) || gameState.currentTurn;
+
+        // Prevent duplicate in-flight resolution transactions on the same browser
+        if (resolvingTurnRef.current === turn) return;
+        resolvingTurnRef.current = turn;
+        setIsResolvingRound(true);
+        setUiNotice('');
+
+        FirebaseService.resolveAndAdvanceTurn(roomCode, turn, function (session, turnData) {
+            var latestGameState = session.gameState || gameState;
+            var decisions = {
+                sales: turnData.salesDecision || {},
+                production: turnData.productionDecision || {},
+                purchasing: turnData.purchasingDecision || {},
+                logistics: turnData.logisticsDecision || {}
+            };
+
+            var demandContext = session.classCode
+                ? {
+                    classCode: session.classCode,
+                    demandScenarioSeed: session.demandScenarioSeed || latestGameState.demandScenarioSeed || session.classCode
+                }
+                : {};
+
+            var resolved = SimulationEngine.resolveRound(latestGameState, decisions, demandContext);
+            var totalTurns = getGameTotalTurns(latestGameState);
+            var needsVote = isInvestmentVoteTurn(turn, totalTurns) &&
+                (!latestGameState.investment || latestGameState.investment.lastVoteTurn !== turn);
+
+            var finalState = (turn < totalTurns && !needsVote)
+                ? SimulationEngine.advanceToNextRound(resolved.newGameState, demandContext)
+                : resolved.newGameState;
+
+            return {
+                finalState: finalState,
+                results: resolved.results,
+                needsVote: needsVote
+            };
+        })
+            .then(function (outcome) {
+                if (outcome && (outcome.resolved || outcome.alreadyResolved)) {
+                    setRoundDecisions({});
+                    // Ensure this client immediately sees the newly committed state even if onSnapshot lags
+                    syncActiveSessionNow();
+                } else {
+                    resolvingTurnRef.current = null;
+                    setIsResolvingRound(false);
+                }
+            })
+            .catch(function (err) {
+                console.error('Failed to resolve round:', err);
+                resolvingTurnRef.current = null;
+                setIsResolvingRound(false);
+                setUiNotice((err && err.message) || 'Failed to resolve round. Click Resolve Round to retry.');
+            });
+    };
+
     const submitAndWait = (role, decisionData, newState) => {
-        if (gameMode === 'multi' && sessionInfo) {
-            FirebaseService.submitTurn(
-                sessionInfo.roomCode,
-                role,
-                decisionData,
-                gameState.currentTurn,
-                newState
-            )
-                .then(function () {
+        if (gameMode !== 'multi' || !sessionInfo || isSubmittingTurn) return;
+        const activeTurn = (sessionData && sessionData.currentTurn) || gameState.currentTurn;
+        setIsSubmittingTurn(true);
+        setUiNotice('');
+
+        FirebaseService.submitTurn(
+            sessionInfo.roomCode,
+            role,
+            decisionData,
+            activeTurn,
+            newState
+        )
+            .then(function (submitResult) {
+                setIsSubmittingTurn(false);
+                if (submitResult && submitResult.gameState) {
+                    setGameState(submitResult.gameState);
+                } else {
+                    setGameState(newState);
+                }
+                setRoundDecisions((prev) => ({ ...prev, [role]: decisionData }));
+
+                // Never clobber screen if onSnapshot already moved us into round_summary, investment_vote, or final
+                const liveScreen = screenRef.current;
+                if (liveScreen !== 'round_summary' && liveScreen !== 'investment_vote' && liveScreen !== 'final') {
                     setScreen('home');
-                })
-                .catch(function (err) {
-                    console.error('Failed to submit turn:', err);
-                    setUiNotice(err.message || 'Failed to submit turn decision.');
-                });
-        }
+                }
+
+                // Exactly one client (the 4th/final role submitter) sees allSubmitted === true and seamlessly resolves the round
+                if (submitResult && submitResult.allSubmitted) {
+                    handleResolveRoundMultiplayer(activeTurn);
+                } else {
+                    syncActiveSessionNow();
+                }
+            })
+            .catch(function (err) {
+                setIsSubmittingTurn(false);
+                console.error('Failed to submit turn:', err);
+                setUiNotice((err && err.message) || 'Failed to submit turn decision.');
+                syncActiveSessionNow();
+            });
     };
 
     // ── Module decision handlers ──
 
     const handleSalesDecision = (decision) => {
         const { newState, decisionRecord } = SimulationEngine.applySalesDecision(gameState, decision);
-        setRoundDecisions((prev) => ({ ...prev, sales: decisionRecord }));
-        setGameState(newState);
-
         if (gameMode === 'multi' && sessionInfo) {
             submitAndWait('sales', decisionRecord, newState);
         } else {
+            setRoundDecisions((prev) => ({ ...prev, sales: decisionRecord }));
+            setGameState(newState);
             setScreen('home');
         }
     };
 
     const handleProductionDecision = (decision) => {
         const { newState, results } = SimulationEngine.applyProductionDecision(gameState, decision);
-        setRoundDecisions((prev) => ({ ...prev, production: results }));
-        setGameState(newState);
-
         if (gameMode === 'multi' && sessionInfo) {
             submitAndWait('production', results, newState);
         } else {
+            setRoundDecisions((prev) => ({ ...prev, production: results }));
+            setGameState(newState);
             setScreen('home');
         }
     };
 
     const handlePurchasingDecision = (decision) => {
         const { newState, results } = SimulationEngine.applyPurchasingDecision(gameState, decision);
-        setRoundDecisions((prev) => ({ ...prev, purchasing: results }));
-        setGameState(newState);
-
         if (gameMode === 'multi' && sessionInfo) {
             submitAndWait('purchasing', results, newState);
         } else {
+            setRoundDecisions((prev) => ({ ...prev, purchasing: results }));
+            setGameState(newState);
             setScreen('home');
         }
     };
 
     const handleLogisticsDecision = (decision) => {
         const { newState, results } = SimulationEngine.applyLogisticsDecision(gameState, decision);
-        setRoundDecisions((prev) => ({ ...prev, logistics: results }));
-        setGameState(newState);
-
         if (gameMode === 'multi' && sessionInfo) {
             submitAndWait('logistics', results, newState);
         } else {
+            setRoundDecisions((prev) => ({ ...prev, logistics: results }));
+            setGameState(newState);
             setScreen('home');
         }
     };
@@ -294,61 +501,6 @@ function App() {
         setGameState(resolved.newGameState);
         setRoundResults(resolved.results);
         setScreen('round_summary');
-    };
-
-    const handleResolveRoundMultiplayer = () => {
-        const roomCode = sessionInfo.roomCode;
-        const turn = gameState.currentTurn;
-        const sessionRef = FirebaseService.db.collection('sessions').doc(roomCode);
-        const turnRef = sessionRef.collection('turns').doc(String(turn));
-
-        Promise.all([sessionRef.get(), turnRef.get()])
-            .then(function (docs) {
-                var sessionDoc = docs[0];
-                var turnDoc = docs[1];
-                if (!sessionDoc.exists || !turnDoc.exists) {
-                    console.error('Session or round document not found');
-                    return;
-                }
-                var session = sessionDoc.data();
-                if (session.currentTurn !== turn) {
-                    console.warn('Skipping stale round resolution for turn', turn, 'current round is', session.currentTurn);
-                    return;
-                }
-                var turnData = turnDoc.data();
-                var latestGameState = session.gameState || gameState;
-                var decisions = {
-                    sales: turnData.salesDecision || roundDecisions.sales || {},
-                    production: turnData.productionDecision || roundDecisions.production || {},
-                    purchasing: turnData.purchasingDecision || roundDecisions.purchasing || {},
-                    logistics: turnData.logisticsDecision || roundDecisions.logistics || {}
-                };
-
-                var demandContext = session.classCode
-                    ? {
-                        classCode: session.classCode,
-                        demandScenarioSeed: session.demandScenarioSeed || latestGameState.demandScenarioSeed || session.classCode
-                    }
-                    : {};
-
-                var resolved = SimulationEngine.resolveRound(latestGameState, decisions, demandContext);
-                var totalTurns = getGameTotalTurns(latestGameState);
-                var needsVote = isInvestmentVoteTurn(turn, totalTurns) &&
-                    (!latestGameState.investment || latestGameState.investment.lastVoteTurn !== turn);
-
-                var finalState = (turn < totalTurns && !needsVote)
-                    ? SimulationEngine.advanceToNextRound(resolved.newGameState, demandContext)
-                    : resolved.newGameState;
-
-                FirebaseService.advanceTurn(roomCode, finalState, turn, resolved.results, needsVote)
-                    .then(function () {
-                        setRoundDecisions({});
-                    })
-                    .catch(function (err) {
-                        console.error('Failed to advance turn:', err);
-                        setUiNotice(err.message || 'Failed to advance round.');
-                    });
-            });
     };
 
     const handleTurnAdvance = (newGameState, newTurn, isCompleted, shouldResolve) => {
@@ -398,14 +550,24 @@ function App() {
     const handleInvestmentVote = (chosenInvestment) => {
         if (gameMode === 'multi' && sessionInfo) {
             const optionId = chosenInvestment ? chosenInvestment.id : 'skip';
+            const voteTurn = (sessionData && sessionData.currentTurn) || gameState.currentTurn;
             FirebaseService.submitInvestmentVote(
                 sessionInfo.roomCode,
                 sessionInfo.role,
                 optionId,
-                gameState.currentTurn
-            ).catch((err) => {
-                setUiNotice(err.message || 'Failed to record vote.');
-            });
+                voteTurn
+            )
+                .then((res) => {
+                    if (res && res.allVoted && res.session) {
+                        const updatedSession = Object.assign({}, res.session, { votes: res.votes });
+                        finalizeMultiplayerInvestmentVote(sessionInfo.roomCode, updatedSession);
+                    } else {
+                        syncActiveSessionNow();
+                    }
+                })
+                .catch((err) => {
+                    setUiNotice((err && err.message) || 'Failed to record vote.');
+                });
             return;
         }
 
@@ -516,6 +678,8 @@ function App() {
                 role={sessionInfo.role}
                 isInstructor={sessionInfo.isInstructor}
                 isIndependent={!sessionInfo.classCode}
+                sessionData={sessionData}
+                onSyncNow={syncActiveSessionNow}
                 onGameStart={handleGameStart}
                 onBack={handleLeaveWaitingRoom}
             />
@@ -635,7 +799,9 @@ function App() {
                         onGoToSales={() => setScreen('sales')}
                         onGoToPurchasing={() => setScreen('purchasing')}
                         completedModules={gameState.completedModules}
-                        onAdvanceTurn={gameMode === 'multi' ? handleResolveRoundMultiplayer : handleResolveRound}
+                        onAdvanceTurn={gameMode === 'multi' ? () => handleResolveRoundMultiplayer() : handleResolveRound}
+                        isResolvingRound={isResolvingRound}
+                        onSyncNow={gameMode === 'multi' ? syncActiveSessionNow : null}
                         gameState={gameState}
                         gameMode={gameMode}
                         sessionInfo={sessionInfo}
@@ -646,6 +812,7 @@ function App() {
                 {screen === 'sales' && (
                     <SalesScreen
                         gameState={gameState}
+                        isSubmitting={isSubmittingTurn}
                         onSubmitDecision={handleSalesDecision}
                         onBackToHome={() => setScreen('home')}
                     />
@@ -653,6 +820,7 @@ function App() {
                 {screen === 'production' && (
                     <ProductionScreen
                         gameState={gameState}
+                        isSubmitting={isSubmittingTurn}
                         onSubmitDecision={handleProductionDecision}
                         onBackToHome={() => setScreen('home')}
                     />
@@ -660,6 +828,7 @@ function App() {
                 {screen === 'purchasing' && (
                     <PurchasingScreen
                         gameState={gameState}
+                        isSubmitting={isSubmittingTurn}
                         onSubmitDecision={handlePurchasingDecision}
                         onBackToHome={() => setScreen('home')}
                     />
@@ -667,6 +836,7 @@ function App() {
                 {screen === 'logistics' && (
                     <LogisticsScreen
                         gameState={gameState}
+                        isSubmitting={isSubmittingTurn}
                         onSubmitDecision={handleLogisticsDecision}
                         onBackToHome={() => setScreen('home')}
                     />

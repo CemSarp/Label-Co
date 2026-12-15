@@ -8,6 +8,8 @@ function HomeScreen({
     onGoToPurchasing,
     completedModules,
     onAdvanceTurn,
+    isResolvingRound,
+    onSyncNow,
     onExit,
     gameState,
     gameMode,
@@ -159,6 +161,18 @@ function HomeScreen({
                         </div>
 
                         <div className="h-8 w-px bg-[#1C1B18]/10 hidden sm:block"></div>
+
+                        {onSyncNow && (
+                            <button
+                                type="button"
+                                onClick={onSyncNow}
+                                title="Sync latest room state from server"
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#F4F1EA] border border-[#1C1B18]/10 text-[#57524A] hover:text-[#1C1B18] text-xs font-medium transition-colors"
+                            >
+                                <Icon name="refresh" size={14} />
+                                <span>Sync</span>
+                            </button>
+                        )}
 
                         <button
                             type="button"
@@ -432,10 +446,15 @@ function HomeScreen({
                         <button
                             type="button"
                             onClick={onAdvanceTurn}
-                            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#C84B24] hover:bg-[#A93D1B] text-white font-medium text-base active:scale-[0.98] transition-[background-color,transform] duration-150 shrink-0"
+                            disabled={Boolean(isResolvingRound)}
+                            className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-medium text-base transition-[background-color,transform] duration-150 shrink-0 ${
+                                isResolvingRound
+                                    ? 'bg-[#57524A] text-[#D8D1C4] cursor-wait'
+                                    : 'bg-[#C84B24] hover:bg-[#A93D1B] text-white active:scale-[0.98]'
+                            }`}
                         >
-                            <span>Resolve Round {currentTurn}</span>
-                            <Icon name="arrowRight" size={18} />
+                            <span>{isResolvingRound ? `Resolving Round ${currentTurn}...` : `Resolve Round ${currentTurn}`}</span>
+                            {!isResolvingRound && <Icon name="arrowRight" size={18} />}
                         </button>
                     </section>
                 )}

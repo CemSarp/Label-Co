@@ -47,11 +47,21 @@
             --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
         }
 
+        html {
+            scroll-behavior: smooth;
+        }
+
         html, body {
             background-color: var(--canvas);
             color: var(--ink);
             font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
             -webkit-font-smoothing: antialiased;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            html {
+                scroll-behavior: auto;
+            }
         }
 
         h1, h2, h3, .font-display {
@@ -109,6 +119,54 @@
             }
         }
 
+        details.briefing-item > summary {
+            list-style: none;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            cursor: pointer;
+        }
+
+        details.briefing-item > summary::-webkit-details-marker {
+            display: none;
+        }
+
+        details.briefing-item > summary::before {
+            content: "";
+            width: 0.9rem;
+            height: 0.9rem;
+            flex-shrink: 0;
+            border-right: 1.75px solid currentColor;
+            border-bottom: 1.75px solid currentColor;
+            transform: rotate(-45deg) scale(0.55);
+            transform-origin: center;
+            color: var(--ink-muted);
+        }
+
+        details.briefing-item[open] > summary::before {
+            transform: rotate(45deg) scale(0.55);
+            color: var(--accent);
+        }
+
+        details.briefing-item::details-content {
+            interpolate-size: allow-keywords;
+            overflow: clip;
+            contain: layout;
+        }
+
+        details.briefing-item:not([open])::details-content {
+            block-size: 0;
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            details.briefing-item > summary::before {
+                transition: transform 180ms var(--ease-out), color 180ms var(--ease-out);
+            }
+            details.briefing-item::details-content {
+                transition: block-size 240ms var(--ease-out), content-visibility 240ms allow-discrete;
+            }
+        }
+
         @media print {
             .no-print { display: none !important; }
             body { background: #ffffff; }
@@ -121,53 +179,53 @@
 
     <!-- Load scripts in dependency order -->
     <!-- 1. Config & Constants -->
-    <script type="text/babel" src="js/config/gameConfig.js?v=2.0"></script>
+    <script type="text/babel" src="js/config/gameConfig.js?v=2.1"></script>
 
     <!-- 2. Firebase config and service -->
-    <script src="js/config/firebaseConfig.js?v=2.0"></script>
-    <script src="js/firebase/firebaseService.js?v=2.0"></script>
+    <script src="js/config/firebaseConfig.js?v=2.1"></script>
+    <script src="js/firebase/firebaseService.js?v=2.1"></script>
 
     <!-- 3. Shared Helpers & Pure Domain Modules -->
-    <script type="text/babel" src="js/shared/helpers.js?v=2.0"></script>
-    <script type="text/babel" src="js/purchasing/purchasingCalculator.js?v=2.0"></script>
-    <script type="text/babel" src="js/logistics/logisticsRouter.js?v=2.0"></script>
-    <script type="text/babel" src="js/engine/simulationEngine.js?v=2.0"></script>
+    <script type="text/babel" src="js/shared/helpers.js?v=2.1"></script>
+    <script type="text/babel" src="js/purchasing/purchasingCalculator.js?v=2.1"></script>
+    <script type="text/babel" src="js/logistics/logisticsRouter.js?v=2.1"></script>
+    <script type="text/babel" src="js/engine/simulationEngine.js?v=2.1"></script>
 
     <!-- 4. Shared Icon Library & Chrome Components -->
-    <script type="text/babel" src="js/shared/Icons.js?v=2.0"></script>
-    <script type="text/babel" src="js/shared/ModuleHeader.js?v=2.0"></script>
-    <script type="text/babel" src="js/shared/RoleInfoPanel.js?v=2.0"></script>
-    <script type="text/babel" src="js/shared/HomeScreen.js?v=2.0"></script>
-    <script type="text/babel" src="js/shared/InvestmentVoteScreen.js?v=2.0"></script>
-    <script type="text/babel" src="js/shared/InfoSidebar.js?v=2.0"></script>
-    <script type="text/babel" src="js/shared/ModeSelectScreen.js?v=2.0"></script>
+    <script type="text/babel" src="js/shared/Icons.js?v=2.1"></script>
+    <script type="text/babel" src="js/shared/ModuleHeader.js?v=2.1"></script>
+    <script type="text/babel" src="js/shared/RoleInfoPanel.js?v=2.1"></script>
+    <script type="text/babel" src="js/shared/HomeScreen.js?v=2.1"></script>
+    <script type="text/babel" src="js/shared/InvestmentVoteScreen.js?v=2.1"></script>
+    <script type="text/babel" src="js/shared/InfoSidebar.js?v=2.1"></script>
+    <script type="text/babel" src="js/shared/ModeSelectScreen.js?v=2.1"></script>
 
     <!-- 5. Multiplayer & Classroom Screens -->
-    <script type="text/babel" src="js/screens/LobbyScreen.js?v=2.0"></script>
-    <script type="text/babel" src="js/screens/WaitingRoomScreen.js?v=2.0"></script>
-    <script type="text/babel" src="js/screens/WaitingForPlayersScreen.js?v=2.0"></script>
-    <script type="text/babel" src="js/screens/ClassLobbyScreen.js?v=2.0"></script>
-    <script type="text/babel" src="js/screens/AdminPanelScreen.js?v=2.0"></script>
+    <script type="text/babel" src="js/screens/LobbyScreen.js?v=2.1"></script>
+    <script type="text/babel" src="js/screens/WaitingRoomScreen.js?v=2.1"></script>
+    <script type="text/babel" src="js/screens/WaitingForPlayersScreen.js?v=2.1"></script>
+    <script type="text/babel" src="js/screens/ClassLobbyScreen.js?v=2.1"></script>
+    <script type="text/babel" src="js/screens/AdminPanelScreen.js?v=2.1"></script>
 
     <!-- 6. Logistics Module -->
-    <script type="text/babel" src="js/logistics/TurkeyMap.js?v=2.0"></script>
-    <script type="text/babel" src="js/logistics/LogisticsScreen.js?v=2.0"></script>
+    <script type="text/babel" src="js/logistics/TurkeyMap.js?v=2.1"></script>
+    <script type="text/babel" src="js/logistics/LogisticsScreen.js?v=2.1"></script>
 
     <!-- 7. Sales Module -->
-    <script type="text/babel" src="js/sales/SalesScreen.js?v=2.0"></script>
+    <script type="text/babel" src="js/sales/SalesScreen.js?v=2.1"></script>
 
     <!-- 8. Production Module -->
-    <script type="text/babel" src="js/production/ProductionScreen.js?v=2.0"></script>
-    <script type="text/babel" src="js/production/FinalSummary.js?v=2.0"></script>
+    <script type="text/babel" src="js/production/ProductionScreen.js?v=2.1"></script>
+    <script type="text/babel" src="js/production/FinalSummary.js?v=2.1"></script>
 
     <!-- 9. Purchasing Module -->
-    <script type="text/babel" src="js/purchasing/PurchasingScreen.js?v=2.0"></script>
+    <script type="text/babel" src="js/purchasing/PurchasingScreen.js?v=2.1"></script>
 
     <!-- 10. Unified Round Summary Screen -->
-    <script type="text/babel" src="js/shared/RoundSummaryScreen.js?v=2.0"></script>
+    <script type="text/babel" src="js/shared/RoundSummaryScreen.js?v=2.1"></script>
 
     <!-- 11. Main App Orchestrator -->
-    <script type="text/babel" src="app.js?v=2.0"></script>
+    <script type="text/babel" src="app.js?v=2.1"></script>
 </body>
 
 </html>

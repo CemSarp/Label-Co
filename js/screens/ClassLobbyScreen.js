@@ -9,15 +9,29 @@ function ClassLobbyScreen({ classCode, onTeamJoined, onBack }) {
 
     useEffect(() => {
         if (!classCode) return;
-        const unsubscribe = FirebaseService.subscribeToClass(classCode, (updatedTeams) => {
+        const applyTeams = (updatedTeams) => {
             const sorted = [...updatedTeams].sort((a, b) =>
                 String(a.teamName || '').localeCompare(String(b.teamName || ''), undefined, { numeric: true })
             );
             setTeams(sorted);
             setSelectedTeam((prev) => (prev ? sorted.find((t) => t.roomCode === prev.roomCode) || null : null));
             setLoading(false);
-        });
+        };
+
+        const unsubscribe = FirebaseService.subscribeToClass(classCode, applyTeams);
+        const refreshFromServer = () => {
+            if (document.visibilityState === 'visible' && typeof FirebaseService.fetchClassFromServer === 'function') {
+                FirebaseService.fetchClassFromServer(classCode).then(applyTeams).catch(() => {});
+            }
+        };
+        const timer = window.setInterval(refreshFromServer, 5000);
+        window.addEventListener('focus', refreshFromServer);
+        document.addEventListener('visibilitychange', refreshFromServer);
+
         return () => {
+            window.clearInterval(timer);
+            window.removeEventListener('focus', refreshFromServer);
+            document.removeEventListener('visibilitychange', refreshFromServer);
             if (typeof unsubscribe === 'function') unsubscribe();
         };
     }, [classCode]);

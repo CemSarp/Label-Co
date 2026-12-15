@@ -34,6 +34,12 @@ var FirebaseService = {
                     firebase.initializeApp(config);
                 }
                 self.db = firebase.firestore();
+                try {
+                    // Auto-detect long polling to prevent WebChannel push stalls on campus/NAT/Safari networks
+                    self.db.settings({ experimentalAutoDetectLongPolling: true });
+                } catch (settingsErr) {
+                    // Settings may already be locked on a reused Firestore instance
+                }
                 console.log('FirebaseService initialized (Firestore)');
                 return true;
             })
@@ -101,38 +107,40 @@ var FirebaseService = {
     joinSession: function (roomCode, playerName, role, forceJoin, expectedClassCode) {
         var db = this.db;
         var code = String(roomCode || '').trim().toUpperCase();
-        if (!code || !playerName || !role) {
+        var cleanName = String(playerName || '').trim();
+        if (!code || !cleanName || !role) {
             return Promise.resolve({ success: false, error: 'Missing room code, name, or role' });
         }
         var docRef = db.collection('sessions').doc(code);
 
-        return docRef.get().then(function (doc) {
-            if (!doc.exists) {
-                return { success: false, error: 'Room not found' };
-            }
-            var data = doc.data();
-            var allowedStatuses = ['lobby', 'waiting_for_instructor', 'playing', 'paused', 'voting'];
-            if (allowedStatuses.indexOf(data.status) === -1) {
-                return { success: false, error: 'Cannot join this game right now' };
-            }
-            if (data.classCode && data.classCode !== expectedClassCode) {
-                return { success: false, error: 'This room belongs to a class. Please join via the Join Class menu.' };
-            }
-            var players = data.players || {};
-            if (players[role] !== null && players[role] !== undefined) {
-                if (!forceJoin) {
-                    return { success: false, error: 'Role taken', isTaken: true, currentName: players[role].name };
-                } else {
-                    if (playerName.trim().toLowerCase() !== String(players[role].name || '').trim().toLowerCase()) {
+        return db.runTransaction(function (transaction) {
+            return transaction.get(docRef).then(function (doc) {
+                if (!doc.exists) {
+                    return { success: false, error: 'Room not found' };
+                }
+                var data = doc.data();
+                var allowedStatuses = ['lobby', 'waiting_for_instructor', 'playing', 'paused', 'voting'];
+                if (allowedStatuses.indexOf(data.status) === -1) {
+                    return { success: false, error: 'Cannot join this game right now' };
+                }
+                if (data.classCode && data.classCode !== expectedClassCode) {
+                    return { success: false, error: 'This room belongs to a class. Please join via the Join Class menu.' };
+                }
+                var players = data.players || {};
+                if (players[role] !== null && players[role] !== undefined) {
+                    if (!forceJoin) {
+                        return { success: false, error: 'Role taken', isTaken: true, currentName: players[role].name };
+                    }
+                    if (cleanName.toLowerCase() !== String(players[role].name || '').trim().toLowerCase()) {
                         return { success: false, error: 'Name mismatch. You must use the exact name (' + players[role].name + ') to reclaim this role.' };
                     }
                 }
-            }
 
-            var update = {};
-            update['players.' + role] = { name: playerName.trim() };
-            return docRef.update(update).then(function () {
-                return { success: true };
+                var update = {};
+                update['players.' + role] = { name: cleanName };
+                update.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
+                transaction.update(docRef, update);
+                return { success: true, status: data.status, currentTurn: data.currentTurn };
             });
         });
     },
@@ -140,8 +148,35 @@ var FirebaseService = {
     startGame: function (roomCode) {
         return this.db.collection('sessions').doc(roomCode).update({
             status: 'playing',
-            currentTurn: 1
+            currentTurn: 1,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
         });
+    },
+
+    fetchSessionFromServer: function (roomCode) {
+        var docRef = this.db.collection('sessions').doc(roomCode);
+        return docRef.get({ source: 'server' })
+            .catch(function () {
+                return docRef.get();
+            })
+            .then(function (doc) {
+                return doc.exists ? doc.data() : null;
+            });
+    },
+
+    fetchClassFromServer: function (classCode) {
+        var query = this.db.collection('sessions').where('classCode', '==', classCode);
+        return query.get({ source: 'server' })
+            .catch(function () {
+                return query.get();
+            })
+            .then(function (snapshot) {
+                var teams = [];
+                snapshot.forEach(function (doc) {
+                    teams.push(doc.data());
+                });
+                return teams;
+            });
     },
 
     subscribeToSession: function (roomCode, callback, onError) {
@@ -202,12 +237,38 @@ var FirebaseService = {
                     }
                 }
 
+                var nextSubmissions = Object.assign(
+                    { sales: false, production: false, purchasing: false, logistics: false },
+                    data.submissions || {}
+                );
+                nextSubmissions[role] = true;
+
+                var mergedGameState = newGameState
+                    ? self.mergeSubmittedGameState(role, data.gameState, newGameState)
+                    : data.gameState;
+
+                var txSubmissionUpdate = Object.assign({}, submissionUpdate);
                 if (newGameState) {
-                    submissionUpdate.gameState = self.mergeSubmittedGameState(role, data.gameState, newGameState);
+                    txSubmissionUpdate.gameState = mergedGameState;
                 }
 
                 transaction.set(turnDocRef, turnUpdate, { merge: true });
-                transaction.update(sessionRef, submissionUpdate);
+                transaction.update(sessionRef, txSubmissionUpdate);
+
+                var allSubmitted = Boolean(
+                    nextSubmissions.sales &&
+                    nextSubmissions.production &&
+                    nextSubmissions.purchasing &&
+                    nextSubmissions.logistics
+                );
+
+                return {
+                    role: role,
+                    currentTurn: currentTurn,
+                    allSubmitted: allSubmitted,
+                    submissions: nextSubmissions,
+                    gameState: mergedGameState
+                };
             });
         });
     },
@@ -271,6 +332,121 @@ var FirebaseService = {
         });
 
         return merged;
+    },
+
+    // Atomically read BOTH session + turn document inside one Firestore transaction,
+    // verify all 4 role decisions exist, compute round resolution, and advance the round.
+    // Idempotent: if another teammate already resolved this round, returns { resolved: false, alreadyResolved: true }.
+    resolveAndAdvanceTurn: function (roomCode, expectedTurn, computeResolution) {
+        var db = this.db;
+        var sessionRef = db.collection('sessions').doc(roomCode);
+        var turnRef = sessionRef.collection('turns').doc(String(expectedTurn));
+
+        return db.runTransaction(function (transaction) {
+            return Promise.all([transaction.get(sessionRef), transaction.get(turnRef)]).then(function (docs) {
+                var sessionDoc = docs[0];
+                var turnDoc = docs[1];
+
+                if (!sessionDoc.exists) throw new Error('Session not found');
+                var data = sessionDoc.data();
+
+                if (data.status === 'completed' || data.status === 'voting' || data.currentTurn !== expectedTurn) {
+                    return { resolved: false, alreadyResolved: true };
+                }
+                if (data.status === 'paused') {
+                    throw new Error('Simulation is currently paused by the instructor.');
+                }
+
+                var subs = data.submissions || {};
+                if (!subs.sales || !subs.production || !subs.purchasing || !subs.logistics) {
+                    return { resolved: false, pendingRoles: true };
+                }
+
+                if (!turnDoc.exists) {
+                    throw new Error('Round decision log is still syncing. Try again in a moment.');
+                }
+                var turnData = turnDoc.data();
+                if (!turnData.salesDecision || !turnData.productionDecision || !turnData.purchasingDecision || !turnData.logisticsDecision) {
+                    throw new Error('Waiting for all four department decisions to finish syncing.');
+                }
+
+                var computed = computeResolution(data, turnData);
+                var newGameState = computed.finalState;
+                var results = computed.results;
+                var openInvestmentVote = Boolean(computed.needsVote);
+
+                var totalTurns =
+                    (newGameState && newGameState.totalTurns) ||
+                    (data.gameState && data.gameState.totalTurns) ||
+                    (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG.totalTurns) ||
+                    12;
+
+                transaction.set(turnRef, { results: results }, { merge: true });
+
+                var resetSubmissions = {
+                    sales: false,
+                    production: false,
+                    purchasing: false,
+                    logistics: false
+                };
+
+                if (expectedTurn >= totalTurns) {
+                    transaction.update(sessionRef, {
+                        gameState: newGameState,
+                        submissions: resetSubmissions,
+                        votes: {},
+                        lastRoundResults: results,
+                        status: 'completed',
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                } else if (openInvestmentVote) {
+                    transaction.update(sessionRef, {
+                        gameState: newGameState,
+                        submissions: resetSubmissions,
+                        votes: {},
+                        lastRoundResults: results,
+                        status: 'voting',
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                } else {
+                    transaction.update(sessionRef, {
+                        gameState: newGameState,
+                        submissions: resetSubmissions,
+                        votes: {},
+                        currentTurn: expectedTurn + 1,
+                        lastRoundResults: results,
+                        status: 'playing',
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                }
+
+                return {
+                    resolved: true,
+                    alreadyResolved: false,
+                    needsVote: openInvestmentVote,
+                    completed: expectedTurn >= totalTurns,
+                    results: results
+                };
+            });
+        }).catch(function (err) {
+            // If two teammates raced to commit the same round resolution at the exact same millisecond,
+            // Firestore evaluates security rules for the losing transaction against the newly committed
+            // turn and rejects with permission-denied/aborted. Re-read from server to confirm if resolved.
+            if (err && (err.code === 'permission-denied' || err.code === 'aborted' || err.code === 'failed-precondition')) {
+                return sessionRef.get({ source: 'server' })
+                    .catch(function () { return sessionRef.get(); })
+                    .then(function (freshDoc) {
+                        if (freshDoc.exists) {
+                            var fresh = freshDoc.data();
+                            if (fresh.currentTurn !== expectedTurn || fresh.status === 'voting' || fresh.status === 'completed') {
+                                return { resolved: false, alreadyResolved: true };
+                            }
+                        }
+                        throw err;
+                    });
+            }
+            throw err;
+        });
     },
 
     // Advance to the next round, open a 4-player investment vote, or complete the game
@@ -347,17 +523,37 @@ var FirebaseService = {
                 if (!doc.exists) throw new Error('Session not found');
                 var data = doc.data();
                 if (data.status !== 'voting' || data.currentTurn !== expectedTurn) {
-                    throw new Error('Investment voting is not currently active for this round.');
+                    return { recorded: false, alreadyClosed: true, allVoted: false };
                 }
+                var choice = optionId || 'skip';
+                var nextVotes = Object.assign({}, data.votes || {});
+                nextVotes[role] = choice;
+
+                var players = data.players || {};
+                var activeRoles = ['sales', 'production', 'purchasing', 'logistics'].filter(function (r) {
+                    return Boolean(players[r]);
+                });
+                var allVoted = activeRoles.length > 0 && activeRoles.every(function (r) {
+                    return Boolean(nextVotes[r]);
+                });
+
                 var update = {};
-                update['votes.' + role] = optionId || 'skip';
+                update['votes.' + role] = choice;
                 update.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
                 transaction.update(sessionRef, update);
+
+                return {
+                    recorded: true,
+                    alreadyClosed: false,
+                    allVoted: allVoted,
+                    votes: nextVotes,
+                    session: data
+                };
             });
         });
     },
 
-    // Finalize the 4-player vote and advance to Round T+1
+    // Finalize the 4-player vote and advance to Round T+1 (idempotent across clients)
     finalizeInvestmentVote: function (roomCode, nextGameState, expectedTurn) {
         var db = this.db;
         var sessionRef = db.collection('sessions').doc(roomCode);
@@ -367,7 +563,7 @@ var FirebaseService = {
                 if (!doc.exists) throw new Error('Session not found');
                 var data = doc.data();
                 if (data.status !== 'voting' || data.currentTurn !== expectedTurn) {
-                    throw new Error('Investment vote has already been finalized.');
+                    return { finalized: false, alreadyFinalized: true };
                 }
 
                 transaction.update(sessionRef, {
@@ -378,7 +574,24 @@ var FirebaseService = {
                     submissions: { sales: false, production: false, purchasing: false, logistics: false },
                     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
                 });
+
+                return { finalized: true, alreadyFinalized: false };
             });
+        }).catch(function (err) {
+            if (err && (err.code === 'permission-denied' || err.code === 'aborted' || err.code === 'failed-precondition')) {
+                return sessionRef.get({ source: 'server' })
+                    .catch(function () { return sessionRef.get(); })
+                    .then(function (freshDoc) {
+                        if (freshDoc.exists) {
+                            var fresh = freshDoc.data();
+                            if (fresh.status !== 'voting' || fresh.currentTurn !== expectedTurn) {
+                                return { finalized: false, alreadyFinalized: true };
+                            }
+                        }
+                        throw err;
+                    });
+            }
+            throw err;
         });
     },
 
@@ -464,7 +677,8 @@ var FirebaseService = {
                     } else {
                         batch.update(doc.ref, {
                             status: 'playing',
-                            currentTurn: 1
+                            currentTurn: 1,
+                            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
                         });
                     }
                 });

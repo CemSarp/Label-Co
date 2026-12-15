@@ -47,11 +47,25 @@ function AdminPanelScreen({ classCode, adminSession, onSessionInvalid, onSignOut
     useEffect(() => {
         if (authState !== 'verified' || !classCode) return;
 
-        const unsubscribe = FirebaseService.subscribeToClass(classCode, (updatedTeams) => {
+        const applyTeams = (updatedTeams) => {
             setTeams(updatedTeams);
             setLoading(false);
-        });
+        };
+
+        const unsubscribe = FirebaseService.subscribeToClass(classCode, applyTeams);
+        const refreshFromServer = () => {
+            if (document.visibilityState === 'visible' && typeof FirebaseService.fetchClassFromServer === 'function') {
+                FirebaseService.fetchClassFromServer(classCode).then(applyTeams).catch(() => {});
+            }
+        };
+        const timer = window.setInterval(refreshFromServer, 6000);
+        window.addEventListener('focus', refreshFromServer);
+        document.addEventListener('visibilitychange', refreshFromServer);
+
         return () => {
+            window.clearInterval(timer);
+            window.removeEventListener('focus', refreshFromServer);
+            document.removeEventListener('visibilitychange', refreshFromServer);
             if (typeof unsubscribe === 'function') unsubscribe();
         };
     }, [authState, classCode]);

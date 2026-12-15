@@ -1,5 +1,5 @@
 // Sales Forecasting Screen
-function SalesScreen({ gameState, onSubmitDecision, onBackToHome }) {
+function SalesScreen({ gameState, isSubmitting, onSubmitDecision, onBackToHome }) {
     const [forecastValue, setForecastValue] = useState('');
     const [forecastMethod, setForecastMethod] = useState('moving_average');
     const [strategicChoices, setStrategicChoices] = useState(
@@ -79,7 +79,7 @@ function SalesScreen({ gameState, onSubmitDecision, onBackToHome }) {
     const getBarHeight = (value) => Math.max(24, Math.round(((value - minVal) / chartRange) * 200));
 
     const handleSubmit = () => {
-        if (parsedForecast > 0) {
+        if (parsedForecast > 0 && !isSubmitting) {
             onSubmitDecision({
                 forecast: parsedForecast,
                 forecastMethod,
@@ -455,15 +455,21 @@ function SalesScreen({ gameState, onSubmitDecision, onBackToHome }) {
                         <button
                             type="button"
                             onClick={handleSubmit}
-                            disabled={parsedForecast <= 0}
+                            disabled={parsedForecast <= 0 || Boolean(isSubmitting)}
                             className={`w-full py-3.5 px-5 rounded-xl font-medium text-base inline-flex items-center justify-center gap-2 transition-[background-color,transform] duration-150 ${
-                                parsedForecast > 0
+                                parsedForecast > 0 && !isSubmitting
                                     ? 'bg-[#C84B24] hover:bg-[#A93D1B] text-white active:scale-[0.98]'
                                     : 'bg-[#DFD7C8] text-[#7A746A] cursor-not-allowed'
                             }`}
                         >
-                            <span>{parsedForecast > 0 ? 'Submit Round ' + targetTurn + ' forecast' : 'Enter forecast units'}</span>
-                            {parsedForecast > 0 && <Icon name="arrowRight" size={17} />}
+                            <span>
+                                {isSubmitting
+                                    ? 'Submitting forecast...'
+                                    : parsedForecast > 0
+                                        ? 'Submit Round ' + targetTurn + ' forecast'
+                                        : 'Enter forecast units'}
+                            </span>
+                            {parsedForecast > 0 && !isSubmitting && <Icon name="arrowRight" size={17} />}
                         </button>
                     </div>
                 </div>

@@ -578,7 +578,17 @@ function createInitialGameState(options) {
         demandScenarioSeed,
         demandScenarioHistory: [],
         marketEvents: eventSchedule,
-        activeRoundDemandScenario: null,
+        activeRoundDemandScenario: {
+            seed: demandScenarioSeed ? `${demandScenarioSeed}:demand:1` : null,
+            round: 1,
+            expectedDemand: initialForecast,
+            effectiveVariability: 0,
+            demandMultiplier: 1,
+            eventDemandMultiplier: 1,
+            randomFactor: 1,
+            baseDemand: initialForecast,
+            actualDemand: initialForecast
+        },
         capacity: GameConfig.core.baseCapacity,
 
         // Centralized inventory — balanced so Round 1 Purchasing is an active decision

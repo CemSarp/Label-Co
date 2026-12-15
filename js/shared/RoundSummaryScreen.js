@@ -2,7 +2,7 @@
 function RoundSummaryScreen({ roundResults, gameState, sessionData, onContinue }) {
     const r = roundResults;
     const totalTurns = getGameTotalTurns(gameState);
-    const isLastTurn = gameState.currentTurn >= totalTurns;
+    const isLastTurn = r.turn >= totalTurns;
     const isVotingNext = Boolean(sessionData && sessionData.status === 'voting');
     const pl = r.financials.roundProfitLoss;
     const lostSalesPenalty = r.financials.lostSalesPenalty || 0;

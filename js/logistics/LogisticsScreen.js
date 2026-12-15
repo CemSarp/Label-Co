@@ -1,5 +1,5 @@
 // Logistics Screen (VRP Mode) — Owned Fleet, Clarke-Wright Routing & Strategic Purchase
-function LogisticsScreen({ gameState, onSubmitDecision, onBackToHome }) {
+function LogisticsScreen({ gameState, isSubmitting, onSubmitDecision, onBackToHome }) {
     const depot = LOGISTICS_CONFIG.depot;
     const maxRouteHours = LOGISTICS_CONFIG.maxRouteHours || 40;
     const truckTypes = LOGISTICS_CONFIG.truckTypes;
@@ -249,6 +249,7 @@ function LogisticsScreen({ gameState, onSubmitDecision, onBackToHome }) {
     };
 
     const handleSubmit = () => {
+        if (isSubmitting) return;
         if (deployedFleet.length === 0 && !confirmEmptySubmit) {
             setConfirmEmptySubmit(true);
             setFeedback('No trucks are deployed. Submitting now leaves all demand unmet with a ₺10/unit penalty. Click submit again to confirm.');
@@ -758,6 +759,12 @@ function LogisticsScreen({ gameState, onSubmitDecision, onBackToHome }) {
                                     </p>
                                 )}
 
+                                {totalUnitsDelivered > gameState.inventory.finishedProducts && (
+                                    <div className="p-3 rounded-xl bg-[#FDF3E3] border border-[#B4690E]/30 text-xs text-[#7A4406]">
+                                        Scheduled load ({totalUnitsDelivered.toLocaleString()}u) exceeds finished stock on hand (<strong>{gameState.inventory.finishedProducts.toLocaleString()}u</strong>). Sales revenue is capped at available inventory.
+                                    </div>
+                                )}
+
                                 {totalUnitsDelivered < totalDemandTarget && (
                                     <div className="p-3 rounded-xl bg-[#FCEAE8] border border-[#C23B32]/20 text-xs text-[#8F241D]">
                                         Unmet demand: <strong>{(totalDemandTarget - totalUnitsDelivered).toLocaleString()} units</strong> (est. penalty ₺{((totalDemandTarget - totalUnitsDelivered) * (LOGISTICS_CONFIG.lostSalesPenalty || 10)).toLocaleString()})
@@ -768,10 +775,21 @@ function LogisticsScreen({ gameState, onSubmitDecision, onBackToHome }) {
                             <button
                                 type="button"
                                 onClick={handleSubmit}
-                                className="w-full py-3.5 px-5 rounded-xl bg-[#C84B24] hover:bg-[#A93D1B] text-white font-medium text-base inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-[background-color,transform] duration-150"
+                                disabled={Boolean(isSubmitting)}
+                                className={`w-full py-3.5 px-5 rounded-xl font-medium text-base inline-flex items-center justify-center gap-2 transition-[background-color,transform] duration-150 ${
+                                    isSubmitting
+                                        ? 'bg-[#DFD7C8] text-[#7A746A] cursor-not-allowed'
+                                        : 'bg-[#C84B24] hover:bg-[#A93D1B] text-white active:scale-[0.98]'
+                                }`}
                             >
-                                <span>{confirmEmptySubmit ? 'Confirm empty dispatch' : 'Submit logistics plan'}</span>
-                                <Icon name="arrowRight" size={17} />
+                                <span>
+                                    {isSubmitting
+                                        ? 'Submitting logistics plan...'
+                                        : confirmEmptySubmit
+                                            ? 'Confirm empty dispatch'
+                                            : 'Submit logistics plan'}
+                                </span>
+                                {!isSubmitting && <Icon name="arrowRight" size={17} />}
                             </button>
                         </div>
                     </div>

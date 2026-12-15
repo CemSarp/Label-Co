@@ -2,7 +2,7 @@
 // Uses PurchasingCalculator as the single source of truth for pricing,
 // Supplier Partnership investment benefits, EOQ advisor, and coverage.
 
-function PurchasingScreen({ gameState, onSubmitDecision, onBackToHome }) {
+function PurchasingScreen({ gameState, isSubmitting, onSubmitDecision, onBackToHome }) {
     const [boxOrder, setBoxOrder] = useState({ supplierId: '', quantity: '' });
     const [labelOrder, setLabelOrder] = useState({ supplierId: '', quantity: '' });
     const [showEoqFormula, setShowEoqFormula] = useState(false);
@@ -49,7 +49,7 @@ function PurchasingScreen({ gameState, onSubmitDecision, onBackToHome }) {
     const totalTurns = getGameTotalTurns(gameState);
 
     const handleSubmitOrders = () => {
-        if (!validation.isValid || !validation.hasAnyOrder) return;
+        if (!validation.isValid || !validation.hasAnyOrder || isSubmitting) return;
         onSubmitDecision({
             orders: {
                 boxes: {
@@ -78,6 +78,7 @@ function PurchasingScreen({ gameState, onSubmitDecision, onBackToHome }) {
 
     // Dedicated skip handler: always submits zero box & label orders cleanly
     const handleSkipOrders = () => {
+        if (isSubmitting) return;
         onSubmitDecision({
             orders: {
                 boxes: { supplierId: '', quantity: 0, cost: 0, supplier: null },
@@ -497,29 +498,36 @@ function PurchasingScreen({ gameState, onSubmitDecision, onBackToHome }) {
                             <button
                                 type="button"
                                 onClick={handleSubmitOrders}
-                                disabled={!validation.isValid || !validation.hasAnyOrder}
+                                disabled={!validation.isValid || !validation.hasAnyOrder || Boolean(isSubmitting)}
                                 className={`w-full py-3.5 px-5 rounded-xl font-medium text-base inline-flex items-center justify-center gap-2 transition-[background-color,transform] duration-150 ${
-                                    validation.isValid && validation.hasAnyOrder
+                                    validation.isValid && validation.hasAnyOrder && !isSubmitting
                                         ? 'bg-[#C84B24] hover:bg-[#A93D1B] text-white active:scale-[0.98]'
                                         : 'bg-[#DFD7C8] text-[#7A746A] cursor-not-allowed'
                                 }`}
                             >
                                 <span>
-                                    {!validation.isValid
-                                        ? 'Select supplier for entered quantity'
-                                        : validation.hasAnyOrder
-                                            ? 'Confirm purchase orders'
-                                            : 'Enter quantities to order'}
+                                    {isSubmitting
+                                        ? 'Submitting purchase orders...'
+                                        : !validation.isValid
+                                            ? 'Select supplier for entered quantity'
+                                            : validation.hasAnyOrder
+                                                ? 'Confirm purchase orders'
+                                                : 'Enter quantities to order'}
                                 </span>
-                                {validation.isValid && validation.hasAnyOrder && <Icon name="arrowRight" size={17} />}
+                                {validation.isValid && validation.hasAnyOrder && !isSubmitting && <Icon name="arrowRight" size={17} />}
                             </button>
 
                             <button
                                 type="button"
                                 onClick={handleSkipOrders}
-                                className="w-full py-2.5 px-4 rounded-xl bg-[#EBE5D9] text-[#1C1B18] text-sm font-medium hover:bg-[#DFD7C8] active:scale-[0.98] transition-[background-color,transform] duration-150"
+                                disabled={Boolean(isSubmitting)}
+                                className={`w-full py-2.5 px-4 rounded-xl text-sm font-medium transition-[background-color,transform] duration-150 ${
+                                    isSubmitting
+                                        ? 'bg-[#DFD7C8] text-[#7A746A] cursor-not-allowed'
+                                        : 'bg-[#EBE5D9] text-[#1C1B18] hover:bg-[#DFD7C8] active:scale-[0.98]'
+                                }`}
                             >
-                                Skip — place no material orders this round
+                                {isSubmitting ? 'Submitting...' : 'Skip — place no material orders this round'}
                             </button>
                         </div>
                     </div>

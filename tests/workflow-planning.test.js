@@ -91,6 +91,9 @@ function testInitialStateHasBalancedDefaultsAndCampaignSettings() {
         Object.values(state.activeDemands).reduce((sum, demand) => sum + demand, 0),
         1800
     );
+    assert.ok(state.activeRoundDemandScenario);
+    assert.strictEqual(state.activeRoundDemandScenario.round, 1);
+    assert.strictEqual(state.activeRoundDemandScenario.actualDemand, 1800);
     assert.ok(Object.keys(state.marketEvents).length >= 3);
 
     const challengeSprint = modules.createInitialGameState({ totalTurns: 8, advisorMode: 'challenge', eventsEnabled: false });
@@ -294,6 +297,9 @@ function testFirebaseParallelHandoffAndStateMerge() {
     assert.ok(firebaseService.includes("production: ['sales']"));
     assert.ok(firebaseService.includes("purchasing: ['production']"));
     assert.ok(firebaseService.includes("logistics: ['production']"));
+    assert.ok(firebaseService.includes('resolveAndAdvanceTurn'));
+    assert.ok(firebaseService.includes('experimentalAutoDetectLongPolling'));
+    assert.ok(firebaseService.includes('fetchSessionFromServer'));
     assert.ok(firebaseService.includes('submitInvestmentVote'));
     assert.ok(firebaseService.includes('setClassPaused'));
 

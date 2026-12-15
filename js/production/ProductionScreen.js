@@ -1,5 +1,5 @@
 // Production MRP Screen
-function ProductionScreen({ gameState, onSubmitDecision, onBackToHome }) {
+function ProductionScreen({ gameState, isSubmitting, onSubmitDecision, onBackToHome }) {
     const [mpsQuantity, setMpsQuantity] = useState('');
     const [capacityInvestment, setCapacityInvestment] = useState(0);
 
@@ -55,7 +55,7 @@ function ProductionScreen({ gameState, onSubmitDecision, onBackToHome }) {
     const totalEstimate = conversionEstimate + holdingEstimate + selectedOption.cost;
 
     const handleSubmit = () => {
-        if (!isValid) return;
+        if (!isValid || isSubmitting) return;
         onSubmitDecision({
             mpsQuantity: mpsValue,
             capacityInvestment: selectedOption,
@@ -330,15 +330,21 @@ function ProductionScreen({ gameState, onSubmitDecision, onBackToHome }) {
                     <button
                         type="button"
                         onClick={handleSubmit}
-                        disabled={!isValid}
+                        disabled={!isValid || Boolean(isSubmitting)}
                         className={`w-full py-3.5 px-5 rounded-xl font-medium text-base inline-flex items-center justify-center gap-2 transition-[background-color,transform] duration-150 ${
-                            isValid
+                            isValid && !isSubmitting
                                 ? 'bg-[#C84B24] hover:bg-[#A93D1B] text-white active:scale-[0.98]'
                                 : 'bg-[#DFD7C8] text-[#7A746A] cursor-not-allowed'
                         }`}
                     >
-                        <span>{isValid ? `Confirm Round ${nextRound} production plan` : 'Enter valid MPS quantity'}</span>
-                        {isValid && <Icon name="arrowRight" size={17} />}
+                        <span>
+                            {isSubmitting
+                                ? 'Submitting production plan...'
+                                : isValid
+                                    ? `Confirm Round ${nextRound} production plan`
+                                    : 'Enter valid MPS quantity'}
+                        </span>
+                        {isValid && !isSubmitting && <Icon name="arrowRight" size={17} />}
                     </button>
                 </div>
             </div>
