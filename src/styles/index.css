@@ -1,0 +1,247 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  --canvas: #F4F1EA;
+  --surface: #FDFBF7;
+  --well: #EBE5D9;
+  --well-hover: #E0D8C8;
+  --ink: #1C1B18;
+  --ink-secondary: #57524A;
+  --ink-muted: #7A746A;
+  --accent: #C84B24;
+  --accent-hover: #A93D1B;
+  --sales: #1F7A6B;
+  --production: #B86B11;
+  --purchasing: #265C9B;
+  --logistics: #C84B24;
+  --good: #1E7E4E;
+  --warn: #B4690E;
+  --danger: #C23B32;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+html,
+body {
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.stamp-badge {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-card {
+  background-color: var(--surface);
+  border: 1px solid rgba(28, 27, 24, 0.10);
+  box-shadow: 0 1px 2px rgba(28, 27, 24, 0.04);
+}
+
+.board-grid-bg {
+  background-color: var(--canvas);
+  background-image: radial-gradient(rgba(28, 27, 24, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+input[type="range"] {
+  accent-color: var(--accent);
+}
+
+:where(button, a, input, select, textarea, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  padding: 0.5rem 0.875rem;
+  border-radius: 0.5rem;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Native modal dialog — Modern Web Guidance compliant */
+dialog.app-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid rgba(28, 27, 24, 0.14);
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--ink);
+  max-width: min(32rem, calc(100vw - 2rem));
+  width: 100%;
+  box-shadow: 0 20px 50px rgba(28, 27, 24, 0.18);
+  overscroll-behavior: contain;
+}
+
+dialog.app-dialog::backdrop {
+  background: rgba(28, 27, 24, 0.48);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.app-dialog[open] {
+    animation: dialogReveal 180ms var(--ease-out) both;
+  }
+}
+
+@keyframes dialogReveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Native mobile telemetry drawer dialog */
+dialog.telemetry-drawer-dialog {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  max-width: min(22rem, 88dvw);
+  width: 100%;
+  height: 100svh;
+  max-height: 100svh;
+  background: var(--ink);
+  color: var(--canvas);
+  overscroll-behavior: contain;
+}
+
+dialog.telemetry-drawer-dialog::backdrop {
+  background: rgba(28, 27, 24, 0.54);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Responsive @container data table */
+.responsive-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+.responsive-table-wrap table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+}
+
+.responsive-table-wrap thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+/* Screen entrance transition */
+@media (prefers-reduced-motion: no-preference) {
+  .animate-enter {
+    animation: screenEnter 220ms var(--ease-out) both;
+  }
+}
+
+@keyframes screenEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Native disclosure animation */
+details.briefing-item > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  cursor: pointer;
+}
+
+details.briefing-item > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.briefing-item > summary::before {
+  content: "";
+  width: 0.85rem;
+  height: 0.85rem;
+  flex-shrink: 0;
+  border-right: 1.75px solid currentColor;
+  border-bottom: 1.75px solid currentColor;
+  transform: rotate(-45deg) scale(0.55);
+  transform-origin: center;
+  color: var(--ink-muted);
+}
+
+details.briefing-item[open] > summary::before {
+  transform: rotate(45deg) scale(0.55);
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  details.briefing-item > summary::before {
+    transition: transform 180ms var(--ease-out), color 180ms var(--ease-out);
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff;
+  }
+}

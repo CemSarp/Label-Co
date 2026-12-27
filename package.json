@@ -1,0 +1,41 @@
+{
+  "name": "label-and-co-simulation",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Publish-ready Industrial Engineering supply chain strategy simulation with concurrent S&OP, server-authoritative multiplayer, and interactive 3D Digital Twins.",
+  "scripts": {
+    "build:engine": "esbuild src/engine/index.ts --bundle --platform=node --format=cjs --target=node22 --outfile=api/_engine.cjs",
+    "dev": "npm run build:engine && vite",
+    "build": "npm run build:engine && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "pretest": "npm run build:engine",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@react-three/drei": "^9.120.4",
+    "@react-three/fiber": "^8.17.10",
+    "firebase": "^10.14.1",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.1.0",
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@types/three": "^0.170.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "esbuild": "^0.24.2",
+    "jsdom": "^25.0.1",
+    "tailwindcss": "^4.0.9",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.11",
+    "vitest": "^2.1.8"
+  }
+}

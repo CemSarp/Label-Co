@@ -1,79 +1,61 @@
-# Project Architecture — Label & Co. Supply Chain Simulation
+# Project Architecture — Label & Co. v2
 
-## 1. Overview
+## 1. System Overview
 
-**Label & Co.** is a configurable 8/12/20-round supply chain strategy game built with React 18, Tailwind CSS, Firebase Authentication, and Cloud Firestore. It models an interconnected box-and-label manufacturer across four departments (**Sales**, **Production**, **Purchasing**, and **Logistics**) operating under a **one-round planning lag** with **Two-Track Parallelism**:
+**Label & Co. v2** is a Vite + React 18 + TypeScript + Tailwind CSS v4 + Three.js (`@react-three/fiber`) Industrial Engineering supply chain simulation backed by **Vercel Serverless Functions (`api/`)**, **Firebase Authentication**, and **Cloud Firestore**.
 
-- **Round Start (Automatic Execution):** Raw material shipments arrive and the plant automatically runs the previous round's locked manufacturing goal (`executeScheduledProductionRun`), making finished-goods inventory final at `t = 0`.
-- **Track A — Fulfillment (Round T):** **Logistics** starts immediately at `t = 0`, routing trucks across Turkey against pre-realized Round T city demand (closing the forecast-inflation exploit).
-- **Track B — S&OP Planning (Round T + 1):** **Sales → Production → Purchasing** run simultaneously alongside Logistics. Waiting roles (**Production**, **Purchasing**) can open their desks in **Draft Mode** to inspect data and prepare inputs; submit unlocks automatically once upstream commits.
-- **Final-Round Salvage Credit:** On the final round (`T = totalTurns`), remaining raw materials (`₺4.50`/box, `₺2.25`/label) and finished goods (`₺18`/unit) receive a salvage credit to prevent end-of-campaign horizon gaming.
+It models an end-to-end Turkish box-and-label manufacturer operating under **Concurrent S&OP**:
+
+1. **Opening Tick (`t = 0`, deterministic):** Arriving raw material orders unload at the warehouse, completed expansions come online, last round's locked MPS shift executes automatically (`executeScheduledProductionRun`), and realized Round `T` city orders appear across Anatolia.
+2. **Concurrent Operations Window:** All four executive desks (**Sales**, **Production**, **Purchasing**, **Logistics**) operate simultaneously while exchanging live, debounced **Draft Signals** (`sessions/{roomCode}/drafts/{role}`). Players can lock or unlock their plans until all seated human players are ready.
+3. **Authoritative Closing & Debrief:** The final lock triggers atomic round resolution (filling any unoccupied seats in 1–3 player rooms via deterministic **AI Co-Pilot**), exact `₺1` P&L closing with working-capital overdraft interest (`4%/round`), **Bullwhip Amplitude Ratio** tracking ($\sigma_{\text{orders}} / \sigma_{\text{demand}}$), **Causal P&L Attribution**, and final-round salvage credits.
 
 ---
 
-## 2. Deep Module Architecture
+## 2. Deep Module & Seam Architecture
 
-To maximize **locality** and **testability** within a zero-build browser script setup, all domain math sits behind pure, React-free modules:
+Following deep-module design principles (see `CONTEXT.md`), all domain rules sit behind narrow interfaces at clean seams:
+
+### 2.1 Shared Pure Engine (`src/engine/`)
+Zero React, DOM, or network dependencies. Imported directly by the Vite frontend (`SoloSessionAdapter`), bundled into `api/_engine.cjs` via esbuild for Vercel Node 22 functions, and tested directly in Vitest:
 
 | Module | File | Responsibility |
 |---|---|---|
-| **GameConfig** | `js/config/gameConfig.js` | Single source of truth for economic constants (`₺16,000` overhead, `1,400` cap, `600/1,200` trucks, final salvage rates), campaign presets (`8/12/20`), 6 foreshadowed Market Events, suppliers, cities, crises, investments, and `createInitialGameState()`. |
-| **Helpers** | `js/shared/helpers.js` | Moving average, exponential smoothing, linear regression demand trend, seeded FNV/Mulberry32 PRNG (`computeRoundDemandScenario`, `resolveDemandScenario`), `calculateForecastVarianceFee`, `evaluateTeamPerformance` (0–100 composite score & A–F grade), and `rollPlanningTargetsForward()`. |
-| **PurchasingCalculator** | `js/purchasing/purchasingCalculator.js` | Effective supplier terms (combining *Supplier Partnership* and active Market Events), tiered bulk pricing, 10% same-supplier bundling, storage/overflow costs, target-round coverage, and EOQ advisor. |
-| **LogisticsRouter** | `js/logistics/logisticsRouter.js` | Euclidean distance scaling (`10 km/unit`), depot-inclusive route evaluation, capacity/stop/40-hour constraint validation, Fleet Upgrade & Market Event cost multipliers, and the Clarke-Wright savings heuristic. |
-| **SimulationEngine** | `js/engine/simulationEngine.js` | Pure state transitions for all four departments, automatic round-start factory shift execution (`executeScheduledProductionRun`), pre-realized demand settlement, fixed overhead + forecast variance fee + final salvage accounting, crisis rolls, `resolveTeamInvestmentVote()`, `applyInvestmentVoteAndAdvance()`, and `advanceToNextRound()`. |
-| **FirebaseService** | `js/firebase/firebaseService.js` | Firebase Anonymous Auth + instructor Custom Auth Token sign-in, `experimentalAutoDetectLongPolling` transport reliability, transactional UID-bound `joinSession`, Two-Track `submitTurn`, atomic `resolveAndAdvanceTurn`, server-enforced Admin API client (`/api/admin/class`), and scoped roster loader (`/api/class-roster`). |
-| **App Shell** | `app.js` | Thin UI router, signed admin session lifecycle (`sessionStorage`), synchronized `paused` and `voting` overlays, single authoritative Firestore subscription with tab-focus/server re-sync, and Draft Mode coordination. |
+| **Config & PRNG** | `src/engine/config.ts` | Single source of truth for economic constants, elasticity, TPM/SPC/Overtime/CapEx tiers, suppliers, 20 Anatolian cities + 4 corridors, 3 truck specs + 3PL tariff, 8 Market Events, 4 Board Investments, and seeded FNV/Mulberry32 PRNG. |
+| **Forecasting** | `src/engine/forecasting.ts` | Moving Average, SES, Holt's Double Exponential Smoothing, live MAPE/MAD/Tracking Signal backtesting, nonlinear price elasticity, consecutive-promo dip, SLA contracts, and forecast variance fees. |
+| **Production** | `src/engine/production.ts` | Regular + 25% Overtime band, TPM maintenance disruption probabilities, Six Sigma SPC scrap mitigation, OEE, time-phased MRP waterfall, 1-round capacity CapEx, and round-start shift execution. |
+| **Purchasing** | `src/engine/purchasing.ts` | Dual-sourcing primary/hedge line evaluation, bulk discount tiers, 10% primary bundle rebate, QA lot audit, air-freight expedite, EOQ + Safety Stock (`z·σ·√L`) / ROP advisor, 3-round pipeline timeline, and combined warehouse overflow. |
+| **Logistics** | `src/engine/logistics.ts` | Depot-inclusive Euclidean VRP distance, 40h driver clock & speed-fuel validation, Clarke-Wright Savings + 2-Opt local search, 3PL spot outsourcing, and fleet CapEx. |
+| **AI Co-Pilot** | `src/engine/copilot.ts` | Deterministic rule-based planner covering unoccupied seats (1–3 player rooms), Solo assistant completion, and instructor deadlock rescue. |
+| **Simulation** | `src/engine/simulation.ts` | `createCampaign` (clean public/private split), `resolveRound`, `advanceToNextRound`, `resolveTeamInvestmentVote`, `applyInvestmentVoteAndAdvance`, `calculateBullwhipRatio`, and `evaluateTeamPerformance`. |
 
-> **Script Load Order (`index.html`):** Because files share the global browser scope with in-browser Babel transpilation, `index.html` loads pinned production minified CDN bundles with **SHA-384 Subresource Integrity (SRI)** hashes in strict topological order: `config` → `firebase` (app, auth, firestore) → `helpers` → pure domain modules → shared UI → screens → `app.js`.
+### 2.2 Client Execution Seam (`SessionPort`)
+`src/session/SessionPort.ts` defines one narrow client interface (`subscribe`, `updateDraft`, `lockDecision`, `unlockDecision`, `castVote`, `continueFromSummary`, `destroy`) satisfied by two real adapters:
+- **`SoloSessionAdapter`**: Runs `src/engine/` in-process with zero network latency.
+- **`MultiplayerSessionAdapter`**: Subscribes via push-only Firestore `onSnapshot` (`sessions/{roomCode}` + `drafts/*`), writes debounced per-role drafts, persists student reconnect credentials in `sessionStorage`, and sends all authoritative actions to `/api/session/*` with Firebase ID Tokens.
 
----
-
-## 3. Serverless Backend (`api/`) & Defense-in-Depth Security
-
-All privileged classroom actions and data access are enforced at the server and database layers (not only in the React UI):
-
-- **`api/_adminAuth.js`**: 4-hour HMAC-SHA256 admin session token signing/verification (requires explicit `ADMIN_SESSION_SECRET` in production — no PIN-derived fallback), SHA-256 digest constant-time `safeEqual` (no length timing leak), and dual pre-parsed/streamed JSON body parsing.
-- **`api/_firebaseAdmin.js`**: Zero-dependency Node 22 Firebase Admin helper using `node:crypto` + `fetch` to mint RS256 **Firebase Custom Auth Tokens** (`{ admin: true }`) and run authenticated Firestore REST queries/commits via the project Service Account.
-- **`api/runtime-config.js` (`GET`)**: Serves public Firebase web configuration from server environment variables with `Cache-Control: no-store`.
-- **`api/verify-instructor-pin.js` (`POST`)**: Rate-limited (`5` failures / `15 min` per IP → `429 Retry-After`) constant-time `ADMIN_PIN` verifier that issues `{ valid, adminToken, expiresAt, firebaseCustomToken }`.
-- **`api/verify-admin-session.js` (`GET`/`POST`)**: Verifies `Authorization: Bearer <token>` (or JSON body `token`) server-side and refreshes `firebaseCustomToken` before `AdminPanelScreen` unlocks.
-- **`api/admin/class.js` (`POST`)**: HMAC-authenticated server-enforced instructor endpoint handling `createClass` (with server-side 100-session cap), `startClassGames`, `setClassPaused`, and `cleanupOldSessions`.
-- **`api/class-roster.js` (`GET`)**: Scoped classroom lobby lookup requiring an exact 6-character `classCode`; returns only minimal team/seat metadata (never `gameState` or other rooms), allowing Firestore collection listing to remain locked to `isAdmin()`.
-- **`firestore.rules`**:
-  - **Authentication required everywhere** (`request.auth != null` via Firebase Anonymous Auth or Instructor Custom Token).
-  - **`allow list: if isAdmin();`** (prevents room-code enumeration) and **`allow delete: if false;`** (deletions occur strictly through the server Admin API).
-  - **Admin RBAC**: `waiting_for_instructor` / `classCode` creation, `waiting_for_instructor -> playing`, and all `paused` transitions require `request.auth.token.admin == true`.
-  - **UID seat & role binding**: Player seats bind to `request.auth.uid`; active gameplay updates require a seated player; `submissions`, `votes`, and `turns/{turnId}` role decisions are cryptographically bound to the seated role's `uid`.
-  - **Schema & CEL budget**: Monotonic turns, status state machine, append-only turn logs, and split gameplay/seat update paths keeping multi-document transactions well within Firestore's 1,000-expression limit.
-- **Browser & Export Hardening**:
-  - `vercel.json` enforces `Content-Security-Policy` (`frame-ancestors 'none'`, `object-src 'none'`, `upgrade-insecure-requests`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy`.
-  - `index.html` pins production React 18.3.1, ReactDOM 18.3.1, Babel Standalone 7.26.10, and Firebase 10.7.1 SDKs with SHA-384 SRI `integrity` attributes.
-  - `AdminPanelScreen.js` neutralizes spreadsheet formula injection (`=`, `+`, `-`, `@`, tab, CR) during CSV leaderboard exports.
+### 2.3 Server Persistence Seam (`SessionStorePort`)
+`api/_store.js` defines one narrow persistence interface (`createSessionAtomic`, `createClassAtomic`, `runSessionTransaction`, `querySessionsByClassCode`, `listSessionsMeta`, `patchSessionsBatch`, `deleteSessionDeep`, `checkAndRecordRateLimit`) satisfied by two real adapters:
+- **`FirestoreRestStoreAdapter`**: Production zero-dependency Node 22 adapter over the Firestore REST API using Service Account OAuth2, real `readWrite` OCC transactions (`:beginTransaction` → `:batchGet` → `:commit` with retry), `NaN`/`Infinity` codec guards, recursive subcollection deletion, and persistent `_rateLimits` tracking.
+- **`InMemoryStoreAdapter`**: Deterministic in-memory transactional store powering fast behavioral API concurrency and security tests in Vitest.
 
 ---
 
-## 4. Classroom Demand & Event Fairness
+## 3. Server-Authoritative Concurrency & Security Model
 
-Single-player and independent multiplayer rooms use a session seed or `Math.random`. Classroom tournaments seed `createInitialGameState`, `generateMarketEventSchedule`, `computeRoundDemandScenario`, `advanceToNextRound` (factory shift RNG), and `rollPlanningTargetsForward` with `classCode` (`demandScenarioSeed`), ensuring every team in a class faces identical baseline demand shocks, city demand allocations, and Market Event calendars while their own decisions govern rankings.
+- **Zero Client Game-State Writes:** `firestore.rules` enforces `allow create, update, delete: if false;` on `sessions/{roomCode}`, `turns/{turnId}`, `_private/{docId}`, and `_rateLimits/{key}`. Clients cannot alter `netWorth`, skip turns, or forge costs.
+- **Hidden State Separation:** Deterministic RNG seeds, unannounced future Market Events (`round > currentTurn + 1`), locked decisions, and salted personal Reconnect PIN hashes reside strictly inside `sessions/{roomCode}/_private/state` (`allow read, write: if false;` for all client SDKs).
+- **Room Isolation:** `sessions/{roomCode}` allows `get` strictly to verified `{ admin: true }` instructors or seated players whose `request.auth.uid` is in `resource.data.seatUids`, blocking rival-team snooping.
+- **Seat Hijack Defense:** Reclaiming an occupied seat via `POST /api/session/join` requires matching `uid`, a matching salted personal Reconnect PIN, or instructor admin claim (never just supplying a visible name from `/api/class-roster`).
+- **Quota Efficiency:** Redundant client `setInterval` polling is completely eliminated. Gameplay and Instructor consoles rely purely on Firestore `onSnapshot` push, while `/api/class-roster` sets `Cache-Control: public, s-maxage=3, stale-while-revalidate=5` to cut classroom lobby reads by >95%.
+- **Non-Unmounting Pause & Deadlock Rescue:** Instructor pause renders as a native `<dialog>` over mounted workbenches (preserving unsaved student drafts) and tracks `pausedFromStatus` (`playing` | `voting`). Instructors can rescue stuck teams via `forceAdvanceRound` (AI Co-Pilot) or `releaseSeat`.
+- **Browser Hardening:** Vite precompiles TypeScript & Tailwind CSS cleanly, removing `'unsafe-eval'` from `vercel.json` CSP and lazy-loading Three.js chunks (`3–5 KB` per 3D twin + split `three-vendor` chunk).
 
 ---
 
-## 5. Verification
-
-Run the 14-suite behavioral & security test harness directly with Node.js (zero external dependencies):
+## 4. Verification
 
 ```bash
-node tests/workflow-planning.test.js
+npm run build   # esbuild api/_engine.cjs + tsc --noEmit + vite build
+npm test        # 17 Vitest suites across tests/engine.test.ts, tests/api.test.ts, tests/ui.test.tsx
 ```
-
-The harness verifies:
-- Balanced opening defaults, Round 1 demand alignment, campaign presets (`8/12/20`), and Challenge/Guided modes
-- Two-Track round-start factory shift execution (no double-deduction) and final-round ending inventory salvage credit
-- Pre-realized Sales–Logistics demand coupling and deterministic classroom seeds / Market Events
-- `SimulationEngine` round resolution, `₺16,000` fixed overhead, `₺2/unit` forecast planning variance fee, P/L reconciliation, and 4-player majority investment voting
-- Round-scaled multi-metric composite grading (`evaluateTeamPerformance`)
-- `PurchasingCalculator` *Supplier Partnership* + Market Event pricing/lead-time interactions
-- `LogisticsRouter` 40-hour time-limit enforcement, event multipliers, and Clarke-Wright routing
-- `FirebaseService` Two-Track handoff guards, atomic `resolveAndAdvanceTurn`, and concurrent state merging
-- Security hardening: CSP & `X-Frame-Options` headers, production React + SHA-384 SRI hashes, CSV formula neutralization, `api/verify-instructor-pin.js` rate limiting (`429`) & HMAC session issuance, `api/verify-admin-session.js` tamper rejection, `api/admin/class.js` `401` enforcement, `api/class-roster.js` input validation, and Firestore REST codec round-trips
