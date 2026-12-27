@@ -1,6 +1,6 @@
 # Label & Co. — Industrial Engineering Supply Chain Simulation (v2)
 
-**A publish-ready, multiplayer Industrial Engineering strategy simulation with Concurrent S&OP, equally balanced executive roles, server-authoritative concurrency, and four interactive 3D Digital Twins.**
+**A publish-ready, student-friendly multiplayer Industrial Engineering strategy simulation with Concurrent S&OP, equally balanced executive roles, server-authoritative concurrency, and five direct-manipulation 3D Digital Twins.**
 
 Take command of a Turkish corrugated-box and adhesive-label manufacturer from **₺100,000** starting working capital across **8, 12 (classroom standard), or 20 rounds**. Play **Solo** (with optional AI Co-Pilot assistance), in **1–4 player multiplayer rooms**, or in synchronized **classroom tournaments of up to 40 teams** sharing deterministic market shocks.
 
@@ -18,7 +18,8 @@ In real supply chains, no department optimizes in isolation. Pricing promotions 
 
 - **Zero Idle Waiting (Concurrent S&OP + Live Draft Sync):** Every round begins with an automatic **Opening Tick (`t = 0`)** that unloads arriving shipments and executes last round's locked MPS shift. All four desks then open **simultaneously**, streaming live teammate **S&OP Draft Signals** (`forecast`, `MPS`, `orders`, `deliveries`) and letting players lock or unlock until the whole team aligns.
 - **Equal 4 × 4 Workload Distribution:** Every executive role owns **four equally deep, interconnected IE decisions** (~60–90 seconds per round each), eliminating both 1-click rubber stamps and single-role bottlenecks.
-- **Interactive 3D Digital Twins (Not Decorative Fluff):** Each workbench embeds a bespoke Three.js (`@react-three/fiber`) 3D scene wired live to your decisions — with one-click **2D Schematic Toggle**, **Pause Motion** (WCAG 2.2.2), and full `prefers-reduced-motion` support.
+- **Direct-Manipulation 3D Digital Twins (Actually Useful, Not Decorative Graphs):** Every 3D scene is wired two-way to your live game decisions or provides spatial/time insight impossible in 2D — click facilities on the **3D Supply Chain Campus** to open desks, click **3D factory machines** or **supplier semi-trucks** to configure shifts and place orders, spot physical **red spillover stockout pallets** on the **3D Customer Fulfillment Dock**, and scrub a real **0h→40h dispatch replay clock** across a sculpted **3D Anatolian coastline** — all with one-click **2D Schematic Toggle** and WCAG 2.2.2 **Pause Motion**.
+- **Student-Friendly Onboarding Without Oversimplification:** Every screen starts with a collapsible 3-step plain-English **Mission Banner**, inline `?` **IE Concept Explainers** (covering Holt's Trend, MAPE/MAD/TS, Elasticity, SLA, TPM, SPC, MRP, EOQ/ROP, Dual-Sourcing, CVRP/2-Opt, 3PL, and Bullwhip with formulas & practical tips), live plain-English **Plan Impact** summaries right above every Lock button, and progressive disclosure for advanced tuning sliders.
 - **Zero-Deadlock Teams (AI Co-Pilot & Instructor Rescue):** Unoccupied seats (in 1–3 player teams) or disconnected students are seamlessly handled by a deterministic **AI Co-Pilot**, backed by instructor **Force-Advance**, **Release Seat**, and **non-unmounting Pause** controls.
 - **Causal Debriefs & Bullwhip Analytics:** Instead of leaving students guessing why profit dropped, every round delivers **Causal P&L Attribution**, explicit **Working Capital Cash vs. Inventory Equity** (with a `4%/round` overdraft credit line), and a live **Bullwhip Amplification Index** ($\sigma_{\text{orders}} / \sigma_{\text{demand}}$).
 - **Guided vs. Challenge Exam Modes:** Toggle built-in advisors (*Holt's Trend*, *Net MPS*, *EOQ/ROP*, *Clarke-Wright + 2-Opt*) on for interactive lectures, or lock them completely off for graded classroom exams.
@@ -27,38 +28,38 @@ In real supply chains, no department optimizes in isolation. Pricing promotions 
 
 ## Inside the Simulation (Live v2 Screenshots)
 
-### Operations Command Board & Live S&OP Material Flow Strip
-Monitor liquid cash, foreshadowed Market Bulletins, real-time teammate drafts, Bullwhip amplification, and end-to-end material flow (`Inbound Pipeline → Raw Warehouse → Plant Floor → Dispatch & Market`) from one command board — plus a collapsible 8-panel Telemetry Drawer on both desktop and mobile.
+### Operations Command Board & Clickable 3D Supply Chain Campus
+Navigate straight from the live **3D Supply Chain Campus** — click the **Warehouse**, **Factory**, **Fleet Yard**, or **Market Hub** directly in 3D to jump into that department's desk while watching material flow animate end-to-end and buildings flag bottlenecks in red. Monitor liquid cash, foreshadowed Market Bulletins, teammate drafts, and the Bullwhip ratio from one board.
 
-![Operations Command Board](docs/screenshots/02-operations-board.png)
-
----
-
-### Desk 01 · VP Sales & Demand (3D Demand Stage + Holt's Linear Trend)
-Compare live backtested **MAPE, MAD, and Tracking Signal (Bias)** across **Moving Average (`N`)**, **Simple Exponential Smoothing (`α`)**, and **Holt's Double Exponential Smoothing (`α, β`)**. Set a continuous **Unit Price (`₺48–₺72`)** along a nonlinear price-elasticity curve ($Q = Q_0 \cdot (P/59)^{-1.65}$), shape demand with promotions (watching for consecutive-promo hangover dips), and choose between **Standard (92%)** and **Priority B2B (97%) SLA** contracts while the **3D Regional Demand & Capacity Equilibrium Stage** updates live against plant capacity.
-
-![VP Sales & Demand Workbench with 3D Regional Demand Stage](docs/screenshots/03-sales-forecasting.png)
+![Operations Command Board & Clickable 3D Supply Chain Campus](docs/screenshots/02-operations-board.png)
 
 ---
 
-### Desk 02 · VP Production & Operations (3D Smart Factory Floor Twin + MPS/MRP)
-Schedule Round `T+1` **Master Production Schedule (MPS)** across **Regular Shift (`₺12/u`)** and an active **+25% Overtime Band (`₺18.50/u`)**. Actively manage reliability and yield through **TPM Preventive Maintenance** (`Reactive 22%` / `Scheduled PM 9%` / `Predictive TPM 3%` disruption risk), **Six Sigma SPC** (`2.8% → 0.8%` baseline scrap), and 1-round **Permanent Capacity CapEx** — visualized live on the clickable **3D Smart Factory Packaging Floor Twin** and **Time-Phased MRP Waterfall**.
+### Desk 01 · VP Sales & Demand (Direct-Click 3D Fulfillment Dock + Interactive Price Curve)
+Drag directly along the **2D Price Elasticity & Contribution Profit Equilibrium Curve** (`₺48–₺72`, $Q = Q_0 \cdot (P/59)^{-1.65}$) to see where profit peaks against plant capacity, while the **3D Customer Fulfillment Dock** physically stacks **green (Regular)**, **amber (Overtime)**, and **red spillover (Unfulfillable Stockout Risk)** shipping pallets in real time. Click the **3D Promo Billboard** to cycle marketing tiers, click the **3D SLA Contract Seal** to toggle `Standard 92% ↔ Priority 97% (+₺3.50/u)`, and compare backtested **MAPE / MAD / Bias** across MA, SES, and **Holt's Trend** (with collapsible `α / β` tuning).
 
-![VP Production & Operations Workbench with 3D Smart Factory Floor Twin](docs/screenshots/04-production-mrp.png)
-
----
-
-### Desk 03 · VP Purchasing & Inventory (3D Automated Warehouse Twin + Dual-Sourcing EOQ)
-Allocate corrugated box and adhesive label orders across **primary and optional secondary hedge suppliers** (`Alpha 1R / Beta 2R / Delta 3R`), weighing tiered bulk discounts and a **10% same-supplier primary bundle rebate**. Protect inbound lots with **Incoming QA Audits**, shave `-1 round` off an in-transit shipment with **Air-Freight Expedite**, and track combined box+label stock against your warehouse ceiling on the **3D Automated Warehouse & Loading Dock Twin** (with live red aisle-overflow alerts and structural bay expansion previews).
-
-![VP Purchasing & Inventory Workbench with 3D Warehouse Twin](docs/screenshots/05-purchasing-eoq.png)
+![VP Sales & Demand with Direct-Click 3D Fulfillment Dock & Price Curve](docs/screenshots/03-sales-forecasting.png)
 
 ---
 
-### Desk 04 · VP Logistics & Distribution (3D Extruded Anatolian Network + CVRP & 3PL)
-Dispatch your mixed fleet (**Regional Van `600u`**, **Box Truck `1,200u`**, **Articulated Semi `1,800u`**) across 20 Turkish cities grouped into 4 corridors. Compare **Clarke-Wright Savings** vs. **2-Opt Local Search** improvements, tune per-truck **Cruise Speed (`45–100 km/h`)** against the **40-hour driver clock**, and offload distant eastern cities to **3PL Spot Carriers (`₺16/u`)**. Click city demand towers directly in the **3D Extruded Anatolian Supply Network** or toggle instantaneously to the keyboard-accessible **2D Precision Top-Down Map**.
+### Desk 02 · VP Production & Operations (Click-to-Configure 3D Packaging Factory)
+Configure Round `T+1`'s **Master Production Schedule (MPS)** across **Regular Shift (`₺12/u`)** and **+25% Overtime (`₺18.50/u`)**, or click stations directly inside the **3D Packaging Factory** — click the **TPM Press Gantry** to cycle maintenance reliability (`22% → 9% → 3%`), click the **Overtime Bay** to fire up the orange parallel shift line, click the **Six Sigma Vision Scanner** (`2.8% → 0.8%` scrap), or click the **CapEx Pad** to preview permanent line expansions alongside the live **Time-Phased MRP Waterfall**.
 
-![VP Logistics & Distribution Workbench with 3D Anatolian Network](docs/screenshots/06-logistics-map.png)
+![VP Production & Operations with Click-to-Configure 3D Packaging Factory](docs/screenshots/04-production-mrp.png)
+
+---
+
+### Desk 03 · VP Purchasing & Inventory (Click-to-Order 3D Warehouse & Supplier Docks)
+Click **Alpha (`1R`)**, **Beta (`2R`)**, or **Delta (`3R`)** branded semi-trucks parked directly at the **3D Receiving Dock** to add matched box+label bundles (or expand Dual-Sourcing Hedge splits), click the **3D QA Laser Arch** to toggle Incoming QA Lot Audits, and click the **3D Expansion Yard** to preview rack upgrades. Watch translucent preview pallets fill racks, an animated forklift stock aisles, and red floor overflow stacks appear whenever projected peak stock breaches the 4,000-unit ceiling.
+
+![VP Purchasing & Inventory with Click-to-Order 3D Warehouse](docs/screenshots/05-purchasing-eoq.png)
+
+---
+
+### Desk 04 · VP Logistics & Distribution (Sculpted 3D Turkey Map + 0h→40h Live Dispatch Replay)
+Build multi-truck tours for your mixed fleet (**Regional Van `600u`**, **Box Truck `1,200u`**, **Articulated Semi `1,800u`**) across a sculpted **3D Anatolian peninsula**. **Left-click** city demand towers to add/remove stops, **Right-click / Shift+click** distant eastern cities to toggle **3PL Spot Carriers (`₺16/u`)**, compare **Clarke-Wright + 2-Opt**, and scrub the interactive **0h → 40h Live Dispatch Replay Clock** to watch detailed 3D trucks travel at exact km/h speeds, turn delivered cities emerald green, and catch any route stranded past the 40-hour driver clock.
+
+![VP Logistics & Distribution with Sculpted 3D Turkey & 0h-40h Dispatch Replay](docs/screenshots/06-logistics-map.png)
 
 ---
 
@@ -163,20 +164,20 @@ Deploy `firestore.rules` to your Firebase project (`firebase deploy --only fires
 ├── src/
 │   ├── engine/                     # Deep pure-TS simulation engine (config, forecasting, production, purchasing, logistics, copilot, simulation)
 │   ├── session/                    # SessionPort seam (SoloSessionAdapter, MultiplayerSessionAdapter, firebaseClient)
-│   ├── components/ui/              # Native <dialog> ModalDialog, Scene3DShell, SopFlowStrip, TelemetryDrawer, CampaignSettingsPicker
+│   ├── components/ui/              # Native <dialog> ModalDialog, MissionBanner, ConceptHint, Scene3DShell, SopFlowStrip, TelemetryDrawer
 │   └── features/
 │       ├── landing/                # ModeSelectScreen + HeroMiniTwin3D
-│       ├── board/                  # Operations Command Board (HomeScreen)
-│       ├── sales/                  # SalesScreen + DemandStage3D
-│       ├── production/             # ProductionScreen + FactoryTwin3D
-│       ├── purchasing/             # PurchasingScreen + WarehouseTwin3D
-│       ├── logistics/              # LogisticsScreen + AnatoliaMap3D + AnatoliaMap2D
+│       ├── board/                  # Operations Command Board (HomeScreen + clickable CampusTwin3D)
+│       ├── sales/                  # SalesScreen (drag-on-curve elasticity chart) + direct-click DemandStage3D
+│       ├── production/             # ProductionScreen + click-to-configure FactoryTwin3D
+│       ├── purchasing/             # PurchasingScreen + click-to-order WarehouseTwin3D
+│       ├── logistics/              # LogisticsScreen + sculpted 3D Turkey 0h-40h AnatoliaMap3D + AnatoliaMap2D
 │       ├── debrief/                # RoundSummaryScreen + InvestmentVoteScreen + FinalSummary
 │       └── multiplayer/            # LobbyScreen, ClassLobbyScreen, WaitingRoomScreen, AdminPanelScreen
 ├── tests/
 │   ├── engine.test.ts              # 9 suites: forecasting, elasticity, MRP/TPM, dual-sourcing, 2-Opt/3PL, exact ₺1 conservation, Monte Carlo
 │   ├── api.test.ts                 # 5 suites: OCC lock races, seat-hijack defense, cost-tamper rejection, deadlock rescue, deep cleanup
-│   └── ui.test.tsx                 # 3 suites: Challenge-mode advisor hiding, Solo E2E flow, strict CSP header enforcement
+│   └── ui.test.tsx                 # 4 suites: Challenge-mode advisor hiding, student coaching/hints, Solo E2E flow, strict CSP headers
 ├── firestore.rules                 # Server-authoritative read-only sessions, seatUids isolation, validated drafts/{role}
 ├── vercel.json                     # Vite build config + strict CSP (no unsafe-eval) + security headers
 ├── ARCHITECTURE.md                 # Technical architecture & concurrency specification

@@ -7,6 +7,7 @@ interface AnatoliaMap2DProps {
   activeTruckId: string | null;
   outsourcedCityIds: string[];
   onToggleCity: (cityId: string) => void;
+  onToggleOutsource?: (cityId: string) => void;
 }
 
 export function AnatoliaMap2D({
@@ -15,6 +16,7 @@ export function AnatoliaMap2D({
   activeTruckId,
   outsourcedCityIds,
   onToggleCity,
+  onToggleOutsource,
 }: AnatoliaMap2DProps) {
   const W = 940;
   const H = 400;
@@ -44,10 +46,13 @@ export function AnatoliaMap2D({
   };
 
   return (
-    <div className="w-full h-full flex items-center justify-center bg-[#F4F1EA] p-2">
+    <div
+      className="w-full h-full flex flex-col items-center justify-center bg-[#F4F1EA] p-2"
+      onContextMenu={(e) => e.preventDefault()}
+    >
       <svg
         viewBox={`0 0 ${W} ${H}`}
-        className="w-full h-full max-h-[360px]"
+        className="w-full h-full max-h-[345px]"
         role="img"
         aria-label="Interactive 2D Anatolian delivery network map"
       >
@@ -77,7 +82,7 @@ export function AnatoliaMap2D({
               key={route.truckId}
               points={pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
               fill="none"
-              stroke={color}
+              stroke={route.isOverTime ? '#C23B32' : color}
               strokeWidth={isEditing ? 3 : 2}
               strokeOpacity={isEditing ? 0.95 : 0.6}
               strokeLinejoin="round"
@@ -125,7 +130,17 @@ export function AnatoliaMap2D({
               role="button"
               tabIndex={0}
               aria-label={`${city.name}, ${city.demand} units${info?.stopNum ? `, stop ${info.stopNum}` : info?.is3PL ? ', outsourced 3PL' : ', unassigned'}`}
-              onClick={() => onToggleCity(city.id)}
+              onClick={(e) => {
+                if (e.shiftKey && onToggleOutsource) {
+                  onToggleOutsource(city.id);
+                } else {
+                  onToggleCity(city.id);
+                }
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                onToggleOutsource?.(city.id);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
@@ -162,6 +177,9 @@ export function AnatoliaMap2D({
           );
         })}
       </svg>
+      <div className="text-[11px] font-mono text-[#7A746A]">
+        Left-click city = toggle on active truck · Right-click / Shift+click = toggle 3PL outsourcing
+      </div>
     </div>
   );
 }

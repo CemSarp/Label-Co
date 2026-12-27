@@ -24,6 +24,8 @@ import {
   type TruckTypeId,
 } from '../../engine';
 import { formatPct, formatTL } from '../../components/ui/BrandMark';
+import { ConceptHint } from '../../components/ui/ConceptHint';
+import { MissionBanner } from '../../components/ui/MissionBanner';
 import { ModuleHeader } from '../../components/ui/ModuleHeader';
 import { Scene3DShell } from '../../components/ui/Scene3DShell';
 import { AnatoliaMap2D } from './AnatoliaMap2D';
@@ -108,7 +110,6 @@ export function LogisticsScreen({
 
   const toggleCityStop = (cityId: string) => {
     if (isLocked || !activeRoute) return;
-    // Remove from 3PL if previously outsourced
     setOutsourcedCityIds((prev) => prev.filter((id) => id !== cityId));
 
     setRoutes((prev) =>
@@ -120,7 +121,6 @@ export function LogisticsScreen({
             stops: exists ? r.stops.filter((id) => id !== cityId) : [...r.stops, cityId],
           };
         }
-        // Remove city from any other truck if reassigned
         return { ...r, stops: r.stops.filter((id) => id !== cityId) };
       })
     );
@@ -132,7 +132,6 @@ export function LogisticsScreen({
     if (isAlready) {
       setOutsourcedCityIds((prev) => prev.filter((id) => id !== cityId));
     } else {
-      // Remove from any owned truck route first
       setRoutes((prev) => prev.map((r) => ({ ...r, stops: r.stops.filter((id) => id !== cityId) })));
       setOutsourcedCityIds((prev) => [...prev, cityId]);
     }
@@ -183,13 +182,25 @@ export function LogisticsScreen({
 
   const custMap = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
 
+  const fillCoverage =
+    plan.totalActiveDemand > 0 ? plan.deliverableUnits / plan.totalActiveDemand : 1;
+  const maxRouteHours = plan.routes.reduce((mx, r) => Math.max(mx, r.routeHours), 0);
+  const slaPenalty =
+    GAME_CONFIG.sales.slaTiers[gameState.sales.currentSlaTier]?.lostSalesPenaltyPerUnit ?? 10;
+
+  const impactSentence = !plan.isValid
+    ? `Fix required: ${plan.errors[0]}`
+    : plan.unassignedUnits > 0
+    ? `${formatPct(fillCoverage)} order coverage (${plan.unassignedUnits.toLocaleString()}u still unassigned = up to ${formatTL(plan.unassignedUnits * slaPenalty)} lost-sales risk). Assign remaining cities to trucks or right-click distant ones for 3PL.`
+    : `Full coverage ready! Longest truck route finishes in ${maxRouteHours.toFixed(1)}h / 40h at ${formatPct(plan.efficiency)} cost efficiency (${formatTL(plan.totalLogisticsCost)} total).`;
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5 animate-enter">
       <ModuleHeader
         role="logistics"
         currentTurn={gameState.currentTurn}
         totalTurns={gameState.totalTurns}
-        subtitle={`Dispatch Round ${gameState.currentTurn} deliveries across Anatolia (${plan.totalActiveDemand.toLocaleString()}u orders · ${gameState.inventory.finishedProducts.toLocaleString()}u finished stock ready)`}
+        subtitle={`Deliver Round ${gameState.currentTurn}'s customer orders across Anatolia (${plan.totalActiveDemand.toLocaleString()}u demand · ${gameState.inventory.finishedProducts.toLocaleString()}u finished stock ready)`}
         isLocked={isLocked}
         onUnlock={onUnlock}
         onBack={onBack}
@@ -200,11 +211,22 @@ export function LogisticsScreen({
         }
       />
 
-      {/* Interactive 3D Extruded Anatolian Network + Instant 2D Precision Map Toggle */}
+      <MissionBanner
+        title={`Logistics Mission — Deliver Round ${gameState.currentTurn} orders on time at lowest transport cost`}
+        goal="Every undelivered customer order triggers lost revenue plus a ₺10–₺16/u penalty. Use the 3D Turkey dispatch simulator below to build routes and watch trucks race the 40-hour driver clock!"
+        steps={[
+          'Select a truck in your garage, then left-click 3D city towers (or press Auto-route) to build its delivery tour.',
+          'Right-click or Shift+click distant eastern cities to hand them to a 3PL courier (₺16/u) instead of burning long-haul fuel.',
+          'Scrub the 0h→40h clock on the 3D map to watch towers turn green on arrival and verify no truck exceeds 40 hours.',
+        ]}
+        accentColor="#C84B24"
+      />
+
+      {/* Interactive 3D Sculpted Turkey Coastline & 0h->40h Live Dispatch Replay */}
       <Scene3DShell
-        title="3D Extruded Anatolian Supply Network (Multi-Truck Live Dispatch)"
-        subtitle="Click city towers to assign stops · Simultaneous truck arcs · Switch to 2D Top-Down for rapid precision routing"
-        heightClass="h-[340px] sm:h-[390px]"
+        title="3D Anatolian Dispatch Simulator (0h → 40h Live Replay)"
+        subtitle="Left-click city tower = add/remove stop · Right-click / Shift+click = toggle 3PL · Scrub time bar to watch trucks race the 40h limit"
+        heightClass="h-[360px] sm:h-[410px]"
         toolbarExtra={
           advisorEnabled && activeTruck ? (
             <div className="flex items-center gap-1.5">
@@ -215,7 +237,7 @@ export function LogisticsScreen({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#E6F4F1] text-[#1F7A6B] text-xs font-medium hover:bg-[#D5ECE6] disabled:opacity-50"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>C-W + 2-Opt</span>
+                <span>Auto-route (C-W + 2-Opt)</span>
               </button>
               {activeRoute && activeRoute.stops.length >= 3 && (
                 <button
@@ -224,7 +246,7 @@ export function LogisticsScreen({
                   onClick={runTwoOptOnCurrent}
                   className="px-2.5 py-1.5 rounded-lg bg-[#EBE5D9] text-[#1C1B18] text-xs font-medium hover:bg-[#E0D8C8] disabled:opacity-50"
                 >
-                  2-Opt tour
+                  Untangle (2-Opt)
                 </button>
               )}
             </div>
@@ -238,6 +260,7 @@ export function LogisticsScreen({
             outsourcedCityIds={outsourcedCityIds}
             paused={paused}
             onToggleCity={toggleCityStop}
+            onToggleOutsource={toggleOutsourceCity}
           />
         )}
         render2DFallback={() => (
@@ -247,6 +270,7 @@ export function LogisticsScreen({
             activeTruckId={activeTruckId}
             outsourcedCityIds={outsourcedCityIds}
             onToggleCity={toggleCityStop}
+            onToggleOutsource={toggleOutsourceCity}
           />
         )}
       />
@@ -270,9 +294,12 @@ export function LogisticsScreen({
         <div className="lg:col-span-7 space-y-5">
           <section className="surface-card rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-base font-medium text-[#1C1B18]">
-                1 &amp; 2. Fleet dispatch garage &amp; cruise speed
-              </h2>
+              <div className="flex items-center gap-1">
+                <h2 className="font-display text-base font-medium text-[#1C1B18]">
+                  1 &amp; 2. Fleet dispatch garage &amp; cruise speed
+                </h2>
+                <ConceptHint conceptKey="vrp_2opt" />
+              </div>
               <span className="font-mono text-xs text-[#7A746A]">40h driver clock cap</span>
             </div>
 
@@ -304,7 +331,7 @@ export function LogisticsScreen({
                     </div>
                     <div className="mt-1.5 flex justify-between text-[11px] font-mono text-[#7A746A] tabular-nums">
                       <span>{rEval ? `${rEval.stops.length}/${spec.maxStops} stops` : `0/${spec.maxStops} stops`}</span>
-                      <span>
+                      <span className={rEval?.isOverTime ? 'text-[#C23B32] font-semibold' : ''}>
                         {rEval ? `${rEval.routeHours}h · ${formatTL(rEval.adjustedRouteCost)}` : 'Idle'}
                       </span>
                     </div>
@@ -341,7 +368,7 @@ export function LogisticsScreen({
                 {/* Cruise Speed Slider vs 40h Clock */}
                 <div className="space-y-1.5">
                   <div className="flex justify-between text-xs">
-                    <span className="text-[#57524A]">Cruise speed (fuel factor)</span>
+                    <span className="text-[#57524A]">Cruise speed (slower saves fuel; faster beats 40h cap)</span>
                     <span className="font-mono font-semibold tabular-nums">
                       {activeRoute.speed} km/h ({activeRoute.speed >= 70 ? '+' : ''}
                       {activeRoute.speed - 70}% fuel) ·{' '}
@@ -417,7 +444,7 @@ export function LogisticsScreen({
                   </div>
                 ) : (
                   <p className="text-xs text-[#7A746A]">
-                    Click cities on the 3D/2D map or use the corridor board on the right to build this truck&apos;s route.
+                    Click city towers on the 3D map, hit Auto-route, or use the city list on the right to build this truck&apos;s tour.
                   </p>
                 )}
               </div>
@@ -430,7 +457,7 @@ export function LogisticsScreen({
               <div className="flex items-center gap-2">
                 <Truck className="w-4 h-4 text-[#C84B24]" />
                 <h2 className="font-display text-base font-medium text-[#1C1B18]">
-                  4. Permanent fleet expansion (joins garage next round)
+                  4. Buy new trucks (joins garage next round)
                 </h2>
               </div>
               {buyTrucks.length > 0 && (
@@ -473,14 +500,15 @@ export function LogisticsScreen({
         <div className="lg:col-span-5 space-y-5">
           <section className="surface-card rounded-2xl p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <PackageCheck className="w-4 h-4 text-[#265C9B]" />
                 <h2 className="font-display text-base font-medium text-[#1C1B18]">
-                  3. City orders &amp; 3PL spot outsourcing (₺16/u)
+                  3. City orders &amp; 3PL spot carrier
                 </h2>
+                <ConceptHint conceptKey="three_pl" />
               </div>
               <span className="font-mono text-[11px] text-[#7A746A]">
-                {activeCities.length} active cities
+                {activeCities.length} active
               </span>
             </div>
 
@@ -574,6 +602,17 @@ export function LogisticsScreen({
                 Note: Assigned {plan.totalDelivered}u exceeds finished goods ready ({gameState.inventory.finishedProducts}u). Actual sold units will cap at available stock.
               </div>
             )}
+
+            {/* Plain-English Live Plan Impact */}
+            <div
+              className={`p-3 rounded-xl text-xs leading-relaxed border ${
+                !plan.isValid || plan.unassignedUnits > 0
+                  ? 'bg-[#FDF3E3] border-[#B4690E]/25 text-[#8A510B]'
+                  : 'bg-[#E6F4F1]/60 border-[#1F7A6B]/25 text-[#14554A]'
+              }`}
+            >
+              <strong className="font-semibold">Plan impact:</strong> {impactSentence}
+            </div>
 
             <button
               type="button"

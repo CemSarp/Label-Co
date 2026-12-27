@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -21,8 +21,13 @@ import {
 } from '../../engine';
 import type { SessionSnapshot } from '../../session/SessionPort';
 import { BrandMark, formatSignedTL, formatTL } from '../../components/ui/BrandMark';
+import { ConceptHint } from '../../components/ui/ConceptHint';
+import { MissionBanner } from '../../components/ui/MissionBanner';
 import { ModalDialog } from '../../components/ui/ModalDialog';
+import { Scene3DShell } from '../../components/ui/Scene3DShell';
 import { SopFlowStrip } from '../../components/ui/SopFlowStrip';
+
+const CampusTwin3D = lazy(() => import('./CampusTwin3D'));
 
 const ROLE_ICONS = {
   sales: TrendingUp,
@@ -214,6 +219,43 @@ export function HomeScreen({
         </div>
       )}
 
+      {/* Plain-English Round Coach for students */}
+      <MissionBanner
+        title={`Round ${gameState.currentTurn} Mission — Coordinate all 4 desks to fulfill orders profitably`}
+        goal="You sell cardboard boxes + labels across Turkey. Round T deliveries use finished goods already on your dock; Sales, Production & Purchasing plan ahead for Round T+1."
+        steps={[
+          'Click any building in the 3D Campus (or desk card below) to make that department’s choices.',
+          'Watch teammates’ live Draft signals so Sales forecasts, Production MPS, and Purchasing orders stay aligned.',
+          'Lock all active desks (or use AI Co-Pilot in Solo) to close the round and see exactly what drove profit.',
+        ]}
+        accentColor="#C84B24"
+        defaultOpen={gameState.currentTurn === 1}
+      />
+
+      {/* Interactive Clickable 3D Living Supply Chain Campus */}
+      <Scene3DShell
+        title="Interactive 3D Supply Chain Campus"
+        subtitle="Click Warehouse, Factory, Fleet Yard, or Market Hub directly to open its workbench · Buildings turn red when bottlenecks form"
+        heightClass="h-[250px] sm:h-[285px]"
+        render3D={({ paused }) => (
+          <CampusTwin3D
+            gameState={gameState}
+            submissions={submissions}
+            drafts={drafts}
+            allowedRole={mode === 'solo' ? null : myRole}
+            paused={paused}
+            onSelectRole={onOpenRole}
+          />
+        )}
+        render2DFallback={() => (
+          <div className="p-4 h-full flex items-center">
+            <div className="w-full">
+              <SopFlowStrip gameState={gameState} drafts={drafts} />
+            </div>
+          </div>
+        )}
+      />
+
       {/* Signature End-to-End S&OP Material Flow Strip */}
       <SopFlowStrip gameState={gameState} drafts={drafts} />
 
@@ -268,8 +310,9 @@ export function HomeScreen({
       {/* 4 Equally Balanced Department Workbenches */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-base font-medium text-[#1C1B18]">
-            Executive workbenches
+          <h2 className="font-display text-base font-medium text-[#1C1B18] flex items-center gap-1">
+            <span>Executive workbenches</span>
+            <ConceptHint conceptKey="sop" />
           </h2>
           <div className="flex items-center gap-3">
             <span className="text-xs text-[#7A746A]">

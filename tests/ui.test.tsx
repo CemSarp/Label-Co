@@ -77,8 +77,47 @@ describe('UI Workbenches, Challenge Mode Isolation & Security Headers', () => {
         onBack={noop}
       />
     );
-    expect(l.queryByText('C-W + 2-Opt')).not.toBeInTheDocument();
+    expect(l.queryByText(/C-W \+ 2-Opt/i)).not.toBeInTheDocument();
     l.unmount();
+  });
+
+  it('provides student-friendly coaching (MissionBanner, ConceptHint popovers, progressive disclosure)', () => {
+    const { publicState } = createCampaign({
+      totalTurns: 12,
+      advisorMode: 'guided',
+      eventsEnabled: true,
+      seed: 'GUIDED-UX',
+    });
+    const noop = () => {};
+
+    render(
+      <SalesScreen
+        gameState={publicState}
+        drafts={{}}
+        isLocked={false}
+        busy={false}
+        onDraftChange={noop}
+        onLockDecision={noop}
+        onUnlock={noop}
+        onBack={noop}
+      />
+    );
+
+    // MissionBanner & Live Plan Impact visible
+    expect(screen.getByText(/Sales Mission/i)).toBeInTheDocument();
+    expect(screen.getByText(/Plan impact:/i)).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(/Interactive price elasticity and contribution profit equilibrium curve/i)
+    ).toBeInTheDocument();
+
+    // ConceptHint ? popover opens plain-English IE explanation
+    fireEvent.click(screen.getByRole('button', { name: /Explain Nonlinear Price Elasticity/i }));
+    expect(screen.getByText(/Raising price increases profit per unit/i)).toBeInTheDocument();
+
+    // Progressive disclosure hides smoothing sliders until toggled
+    expect(screen.queryByText(/Level α =/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText(/Tune smoothing parameters/i));
+    expect(screen.getByText(/Level α =/i)).toBeInTheDocument();
   });
 
   it('launches a Solo campaign from ModeSelectScreen and completes a round cleanly via AI Co-Pilot', async () => {

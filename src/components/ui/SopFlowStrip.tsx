@@ -1,5 +1,6 @@
 import { ArrowRight, Activity, Factory, Package, Truck, Warehouse } from 'lucide-react';
 import type { PublicGameState, RoleDraftSignal, RoleId } from '../../engine';
+import { ConceptHint } from './ConceptHint';
 
 interface SopFlowStripProps {
   gameState: PublicGameState;
@@ -99,7 +100,10 @@ export function SopFlowStrip({ gameState, drafts }: SopFlowStripProps) {
       <div className="flex items-center gap-2.5 lg:border-l lg:border-[#1C1B18]/10 lg:pl-4 shrink-0">
         <Activity className="w-4 h-4 text-[#57524A]" />
         <div>
-          <div className="text-[11px] text-[#7A746A]">Bullwhip ratio</div>
+          <div className="text-[11px] text-[#7A746A] flex items-center gap-0.5">
+            <span>Bullwhip ratio</span>
+            <ConceptHint conceptKey="bullwhip" />
+          </div>
           <div className="font-mono text-xs font-medium tabular-nums text-[#1C1B18]">
             {bullwhip === null ? 'Calibrating (R3+)' : `${bullwhip.toFixed(2)}x`}
           </div>

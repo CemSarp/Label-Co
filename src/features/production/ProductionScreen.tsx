@@ -12,10 +12,15 @@ import {
   type RoleId,
 } from '../../engine';
 import { formatPct, formatTL } from '../../components/ui/BrandMark';
+import { ConceptHint } from '../../components/ui/ConceptHint';
+import { MissionBanner } from '../../components/ui/MissionBanner';
 import { ModuleHeader } from '../../components/ui/ModuleHeader';
 import { Scene3DShell } from '../../components/ui/Scene3DShell';
 
 const FactoryTwin3D = lazy(() => import('./FactoryTwin3D'));
+
+const MAINT_ORDER: MaintenanceTierId[] = ['reactive', 'scheduled', 'predictive'];
+const EXP_ORDER: CapacityExpansionId[] = ['none', 'small', 'medium', 'large'];
 
 interface ProductionScreenProps {
   gameState: PublicGameState;
@@ -71,19 +76,42 @@ export function ProductionScreen({
   const exec = gameState.production.currentExecution;
   const hasPendingCapEx = Boolean(gameState.capacity.pendingExpansion);
 
-  // Time-phased MRP Waterfall 2D SVG
+  // Direct 3D interactive callbacks
+  const handleCycleMaintenance = () => {
+    setMaintenanceTier((cur) => MAINT_ORDER[(MAINT_ORDER.indexOf(cur) + 1) % MAINT_ORDER.length]);
+  };
+  const handleToggleOvertime = () => {
+    setMpsQuantity((cur) =>
+      cur > plan.regularCapacityNext ? plan.regularCapacityNext : plan.totalCapacityNext
+    );
+  };
+  const handleToggleQuality = () => {
+    setQualityTier((cur) => (cur === 'spc' ? 'standard' : 'spc'));
+  };
+  const handleCycleExpansion = () => {
+    if (hasPendingCapEx) return;
+    setCapacityExpansion((cur) => EXP_ORDER[(EXP_ORDER.indexOf(cur) + 1) % EXP_ORDER.length]);
+  };
+
+  // Plain-English live consequence sentence
+  const impactSentence =
+    plan.netBoxesRequired > 0 || plan.netLabelsRequired > 0
+      ? `Scheduling ${plan.plannedMPS.toLocaleString()} boxes uses ${plan.regularUnits.toLocaleString()} regular + ${plan.overtimeUnits.toLocaleString()} overtime (${formatTL(plan.overtimeCostEstimate)} OT cost). Purchasing needs to supply ${Math.max(plan.netBoxesRequired, plan.netLabelsRequired).toLocaleString()} more raw sets before Round ${plan.nextTurn}.`
+      : `Scheduling ${plan.plannedMPS.toLocaleString()} boxes is fully covered by raw stock (${formatPct(plan.expectedScrapRate, 1)} est. scrap, ${Math.round(plan.crisisProbability * 100)}% breakdown risk).`;
+
   const renderMrp2D = () => {
     const items = [
       { label: 'On-hand boxes', val: gameState.inventory.boxes, color: '#B86B11' },
       { label: 'R+1 Box arrivals', val: plan.projectedBoxesAvailable - gameState.inventory.boxes, color: '#265C9B' },
       { label: 'Planned MPS', val: plan.plannedMPS, color: '#1C1B18' },
-      { label: 'Net box gap', val: plan.netBoxesRequired, color: plan.netBoxesRequired > 0 ? '#C23B32' : '#1E7E4E' },
+      { label: 'Net material gap', val: plan.netBoxesRequired, color: plan.netBoxesRequired > 0 ? '#C23B32' : '#1E7E4E' },
     ];
     const maxV = Math.max(1600, ...items.map((i) => i.val));
     return (
-      <div className="p-5 h-full flex flex-col justify-center bg-[#FDFBF7]">
-        <div className="text-xs font-medium text-[#57524A] mb-3">
-          Time-phased MRP waterfall for Round {plan.nextTurn} (1 Box + 1 Label per unit)
+      <div className="p-4 h-full flex flex-col justify-center bg-[#FDFBF7]">
+        <div className="text-xs font-medium text-[#57524A] mb-3 flex items-center gap-1">
+          <span>Material check for Round {plan.nextTurn} (1 Box + 1 Label per unit)</span>
+          <ConceptHint conceptKey="mrp" />
         </div>
         <div className="space-y-2.5">
           {items.map((it) => (
@@ -114,7 +142,7 @@ export function ProductionScreen({
         role="production"
         currentTurn={gameState.currentTurn}
         totalTurns={gameState.totalTurns}
-        subtitle={`Schedule Round ${plan.nextTurn} MPS (regular + overtime), TPM reliability, Six Sigma SPC & capacity CapEx`}
+        subtitle={`Plan Round ${plan.nextTurn}'s factory output, machine reliability, defect control, and permanent line expansions`}
         isLocked={isLocked}
         onUnlock={onUnlock}
         onBack={onBack}
@@ -125,10 +153,22 @@ export function ProductionScreen({
         }
       />
 
-      {/* Interactive 3D Smart Factory Floor Digital Twin */}
+      <MissionBanner
+        title={`Production Mission — Build enough boxes for Round ${plan.nextTurn} without wasting overtime or scrap`}
+        goal="Last round's factory shift already finished automatically. Now configure next round's production run — you can click stations directly in the 3D factory below!"
+        steps={[
+          'Set how many units to manufacture (Regular shift is ₺12/u; Overtime adds +25% capacity at ₺18.50/u).',
+          'Click the 3D press (TPM) and vision gate (SPC) to balance upfront cost against breakdown & scrap risk.',
+          'Check the red Material Gap bar on the right so Purchasing knows how many raw boxes & labels to order.',
+        ]}
+        accentColor="#B86B11"
+        defaultOpen={gameState.currentTurn <= 2}
+      />
+
+      {/* Directly Interactive 3D Smart Factory Floor */}
       <Scene3DShell
-        title="3D Smart Factory Packaging Floor Twin"
-        subtitle="Drag to orbit · Click hoppers, main line, overtime bay, or QC chute to inspect live OEE & scrap dynamics"
+        title="Click-to-Configure 3D Packaging Factory"
+        subtitle="Click the TPM Press, Overtime Shift bay, Vision SPC scanner, or CapEx pad directly in 3D to change your plan live"
         render3D={({ paused }) => (
           <FactoryTwin3D
             regularCapacity={plan.regularCapacityNext}
@@ -141,21 +181,26 @@ export function ProductionScreen({
             maintenanceTier={maintenanceTier}
             qualityTier={qualityTier}
             capacityExpansion={capacityExpansion}
+            disabled={isLocked}
             paused={paused}
+            onCycleMaintenance={handleCycleMaintenance}
+            onToggleOvertime={handleToggleOvertime}
+            onToggleQuality={handleToggleQuality}
+            onCycleExpansion={handleCycleExpansion}
           />
         )}
         render2DFallback={renderMrp2D}
       />
 
       <div className="grid lg:grid-cols-12 gap-5">
-        {/* Left 7 cols: Decision 1 (MPS + Overtime) + Decision 2 (TPM) + Decision 3 (SPC) */}
         <div className="lg:col-span-7 space-y-5">
           {/* Decision 1: MPS & Aggregate Regular/Overtime Band */}
           <section className="surface-card rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="font-display text-base font-medium text-[#1C1B18]">
-                  1. Master Production Schedule (Round {plan.nextTurn})
+                <h2 className="font-display text-base font-medium text-[#1C1B18] flex items-center gap-1">
+                  <span>1. Production quantity for Round {plan.nextTurn} (MPS)</span>
+                  <ConceptHint conceptKey="overtime" />
                 </h2>
                 <p className="text-xs text-[#7A746A]">
                   Regular shift up to {plan.regularCapacityNext.toLocaleString()}u (₺12/u) · Overtime band up to +
@@ -210,7 +255,6 @@ export function ProductionScreen({
                 />
               </div>
 
-              {/* Dual-band visual utilization bar (Regular + Overtime) */}
               <div className="h-3 rounded-full bg-[#EBE5D9] overflow-hidden flex">
                 <div
                   className="h-full bg-[#1F7A6B] transition-[width] duration-150"
@@ -233,11 +277,12 @@ export function ProductionScreen({
 
           {/* Decision 2: TPM Preventive Maintenance */}
           <section className="surface-card rounded-2xl p-5 space-y-3">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <Wrench className="w-4 h-4 text-[#B86B11]" />
               <h2 className="font-display text-base font-medium text-[#1C1B18]">
-                2. Preventive maintenance &amp; TPM reliability
+                2. Machine maintenance &amp; reliability
               </h2>
+              <ConceptHint conceptKey="tpm" />
             </div>
             <div className="grid sm:grid-cols-3 gap-2.5">
               {Object.values(GAME_CONFIG.production.maintenanceTiers).map((tier) => {
@@ -270,11 +315,12 @@ export function ProductionScreen({
 
           {/* Decision 3: Quality Control & Six Sigma SPC */}
           <section className="surface-card rounded-2xl p-5 space-y-3">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-[#1F7A6B]" />
               <h2 className="font-display text-base font-medium text-[#1C1B18]">
-                3. Quality control &amp; Six Sigma SPC
+                3. Quality inspection &amp; scrap control
               </h2>
+              <ConceptHint conceptKey="spc" />
             </div>
             <div className="grid sm:grid-cols-2 gap-2.5">
               {Object.values(GAME_CONFIG.production.qualityTiers).map((tier) => {
@@ -303,9 +349,7 @@ export function ProductionScreen({
           </section>
         </div>
 
-        {/* Right 5 cols: Round T Automatic Shift Readout, MRP Card, Decision 4 (Capacity CapEx) & Submit */}
         <div className="lg:col-span-5 space-y-5">
-          {/* Round T shift readout + MRP */}
           <section className="surface-card rounded-2xl p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-sm font-medium text-[#1C1B18]">
@@ -338,11 +382,10 @@ export function ProductionScreen({
             {renderMrp2D()}
           </section>
 
-          {/* Decision 4: Capacity CapEx */}
-          <section className="surface-card rounded-2xl p-5 space-y-3">
+          <section className="surface-card rounded-2xl p-5 space-y-3.5">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-base font-medium text-[#1C1B18]">
-                4. Permanent capacity expansion
+                4. Permanent factory expansion
               </h2>
               <span className="font-mono text-[11px] text-[#7A746A]">1-round install</span>
             </div>
@@ -374,6 +417,12 @@ export function ProductionScreen({
                 })}
               </div>
             )}
+
+            {/* Plain-English Live Consequence Preview */}
+            <div className="p-3.5 rounded-xl bg-[#FDF3E3]/70 border border-[#B86B11]/20 text-xs text-[#57524A] leading-relaxed">
+              <strong className="text-[#1C1B18]">Plan impact: </strong>
+              {impactSentence}
+            </div>
 
             <div className="p-3.5 rounded-xl bg-[#F4F1EA] space-y-1.5 text-xs">
               <div className="flex justify-between">
