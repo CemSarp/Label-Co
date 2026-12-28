@@ -1,5 +1,5 @@
-import React, { Component, Suspense, useEffect, useState } from 'react';
-import { Pause, Play } from 'lucide-react';
+import React, { Component, Suspense, useEffect, useId, useState } from 'react';
+import { ChevronDown, ChevronUp, Pause, Play } from 'lucide-react';
 
 class WebGLErrorBoundary extends Component<
   { fallback: React.ReactNode; children: React.ReactNode },
@@ -32,6 +32,7 @@ interface Scene3DShellProps {
   render3D: (opts: { paused: boolean }) => React.ReactNode;
   render2DFallback: () => React.ReactNode;
   toolbarExtra?: React.ReactNode;
+  defaultCollapsed?: boolean;
 }
 
 export function Scene3DShell({
@@ -41,12 +42,15 @@ export function Scene3DShell({
   render3D,
   render2DFallback,
   toolbarExtra,
+  defaultCollapsed = false,
 }: Scene3DShellProps) {
   const [webglAvailable] = useState(() => detectWebGLSupport());
+  const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const [paused, setPaused] = useState(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   });
+  const viewportId = useId();
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -58,7 +62,11 @@ export function Scene3DShell({
 
   return (
     <section className="surface-card rounded-2xl overflow-hidden">
-      <div className="px-5 py-3.5 border-b border-[#1C1B18]/10 flex flex-wrap items-center justify-between gap-3 bg-[#FDFBF7]">
+      <div
+        className={`px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 bg-[#FDFBF7] ${
+          collapsed ? '' : 'border-b border-[#1C1B18]/10'
+        }`}
+      >
         <div>
           <h2 className="font-display text-sm font-medium text-[#1C1B18] tracking-tight">
             {title}
@@ -68,7 +76,7 @@ export function Scene3DShell({
 
         <div className="flex items-center gap-2">
           {toolbarExtra}
-          {webglAvailable && (
+          {webglAvailable && !collapsed && (
             <button
               type="button"
               onClick={() => setPaused((p) => !p)}
@@ -78,26 +86,47 @@ export function Scene3DShell({
               <span>{paused ? 'Resume motion' : 'Pause motion'}</span>
             </button>
           )}
+          <button
+            type="button"
+            aria-expanded={!collapsed}
+            aria-controls={viewportId}
+            onClick={() => setCollapsed((c) => !c)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#1C1B18]/12 bg-[#F4F1EA] text-xs font-medium text-[#1C1B18] hover:bg-[#EBE5D9] transition-colors"
+          >
+            {collapsed ? (
+              <>
+                <ChevronDown className="w-3.5 h-3.5" />
+                <span>Show 3D</span>
+              </>
+            ) : (
+              <>
+                <ChevronUp className="w-3.5 h-3.5" />
+                <span>Hide 3D</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
-      <div className={`relative w-full ${heightClass} bg-[#ECE6DA]`}>
-        {webglAvailable ? (
-          <WebGLErrorBoundary fallback={render2DFallback()}>
-            <Suspense
-              fallback={
-                <div className="w-full h-full flex items-center justify-center text-xs font-mono text-[#7A746A]">
-                  Initializing 3D Digital Twin...
-                </div>
-              }
-            >
-              {render3D({ paused })}
-            </Suspense>
-          </WebGLErrorBoundary>
-        ) : (
-          <div className="w-full h-full overflow-auto">{render2DFallback()}</div>
-        )}
-      </div>
+      {!collapsed && (
+        <div id={viewportId} className={`relative w-full ${heightClass} bg-[#ECE6DA]`}>
+          {webglAvailable ? (
+            <WebGLErrorBoundary fallback={render2DFallback()}>
+              <Suspense
+                fallback={
+                  <div className="w-full h-full flex items-center justify-center text-xs font-mono text-[#7A746A]">
+                    Initializing 3D Digital Twin...
+                  </div>
+                }
+              >
+                {render3D({ paused })}
+              </Suspense>
+            </WebGLErrorBoundary>
+          ) : (
+            <div className="w-full h-full overflow-auto">{render2DFallback()}</div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

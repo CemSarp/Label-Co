@@ -118,6 +118,15 @@ describe('UI Workbenches, Challenge Mode Isolation & Security Headers', () => {
     expect(screen.queryByText(/Level α =/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByText(/Tune smoothing parameters/i));
     expect(screen.getByText(/Level α =/i)).toBeInTheDocument();
+
+    // Collapsible 3D panel hides/re-opens cleanly
+    const hideBtn = screen.getByRole('button', { name: /Hide 3D/i });
+    expect(hideBtn).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(hideBtn);
+    const showBtn = screen.getByRole('button', { name: /Show 3D/i });
+    expect(showBtn).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(showBtn);
+    expect(screen.getByRole('button', { name: /Hide 3D/i })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('launches a Solo campaign from ModeSelectScreen and completes a round cleanly via AI Co-Pilot', async () => {
