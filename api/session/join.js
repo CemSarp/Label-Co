@@ -1,14 +1,19 @@
 const {
   sendJson,
+  sendError,
   parseJsonBody,
   verifyFirebaseIdToken,
   hashReclaimPin,
   safeEqual,
+  getTrustedClientIp,
+  hashClientIp,
 } = require('../_auth');
 const { getDefaultStore } = require('../_store');
 
 const ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
 const VALID_ROLES = new Set(['sales', 'production', 'purchasing', 'logistics']);
+const MAX_RECLAIM_FAILURES = 6;
+const RECLAIM_WINDOW_MS = 15 * 60 * 1000;
 
 function createHandler(deps = {}) {
   const store = deps.store || getDefaultStore();
@@ -21,7 +26,7 @@ function createHandler(deps = {}) {
 
     const auth = await verifyFirebaseIdToken(req, deps);
     if (!auth.valid) {
-      return sendJson(res, 401, { error: 'Authentication required', reason: auth.reason });
+      return sendJson(res, 401, { error: 'Authentication required' });
     }
 
     try {
@@ -43,6 +48,32 @@ function createHandler(deps = {}) {
       if (!VALID_ROLES.has(role)) {
         return sendJson(res, 400, { error: 'Invalid role selected' });
       }
+      if (reclaimPin && reclaimPin.length < 4) {
+        return sendJson(res, 400, { error: 'Reconnect PIN must be at least 4 characters (or leave blank).' });
+      }
+
+      const nowMs = Date.now();
+      const reclaimRateKey = `reclaim_${roomCode}_${hashClientIp(getTrustedClientIp(req))}`;
+      if (!auth.isAdmin) {
+        const limit = await store.checkAndRecordRateLimit(
+          reclaimRateKey,
+          'check',
+          nowMs,
+          MAX_RECLAIM_FAILURES,
+          RECLAIM_WINDOW_MS
+        );
+        if (limit.blocked) {
+          return sendJson(
+            res,
+            429,
+            { error: `Too many failed seat reclaim attempts. Try again in ${limit.retryAfterSec}s.` },
+            { 'Retry-After': String(limit.retryAfterSec) }
+          );
+        }
+      }
+
+      let failedReclaim = false;
+      let succeededReclaim = false;
 
       const result = await store.runSessionTransaction(roomCode, ({ publicDoc, privateDoc }) => {
         if (!publicDoc || !privateDoc) {
@@ -77,6 +108,7 @@ function createHandler(deps = {}) {
           const pinMatches = Boolean(expectedHash && providedHash && safeEqual(providedHash, expectedHash));
 
           if (!sameUid && !pinMatches && !auth.isAdmin) {
+            failedReclaim = true;
             return {
               abort: true,
               result: {
@@ -84,10 +116,12 @@ function createHandler(deps = {}) {
                 body: {
                   error: 'Seat is already taken. Enter your personal Reconnect PIN to reclaim it, or pick another role.',
                   isTaken: true,
-                  currentName: existingSeat.name,
                 },
               },
             };
+          }
+          if (!sameUid && pinMatches) {
+            succeededReclaim = true;
           }
         }
 
@@ -133,10 +167,27 @@ function createHandler(deps = {}) {
         };
       });
 
+      if (failedReclaim && !auth.isAdmin) {
+        await store.checkAndRecordRateLimit(
+          reclaimRateKey,
+          'fail',
+          nowMs,
+          MAX_RECLAIM_FAILURES,
+          RECLAIM_WINDOW_MS
+        );
+      } else if (succeededReclaim) {
+        await store.checkAndRecordRateLimit(
+          reclaimRateKey,
+          'clear',
+          nowMs,
+          MAX_RECLAIM_FAILURES,
+          RECLAIM_WINDOW_MS
+        );
+      }
+
       return sendJson(res, result.status, result.body);
     } catch (err) {
-      const status = (err && err.statusCode) || 500;
-      return sendJson(res, status, { error: (err && err.message) || 'Failed to join session' });
+      return sendError(res, err, 'Failed to join session');
     }
   };
 }

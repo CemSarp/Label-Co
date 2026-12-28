@@ -1,11 +1,14 @@
-const { sendJson } = require('./_auth');
+const { sendJson, getTrustedClientIp, hashClientIp } = require('./_auth');
 const { getDefaultStore } = require('./_store');
 
 const ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
+const MAX_MISS_PROBES = 25;
+const WINDOW_MS = 15 * 60 * 1000;
 
 // Scoped classroom lobby roster lookup.
 // Short edge cache (s-maxage=3, stale-while-revalidate=5) prevents Firestore quota
-// spikes when 160 students join a class simultaneously, and never exposes uid or gameState.
+// spikes when 160 students join a class simultaneously, never exposes uid or gameState,
+// and throttles automated class-code enumeration probes per IP.
 function createHandler(deps = {}) {
   const store = deps.store || getDefaultStore();
 
@@ -14,6 +17,9 @@ function createHandler(deps = {}) {
       res.setHeader('Allow', 'GET');
       return sendJson(res, 405, { error: 'Method not allowed' });
     }
+
+    const nowMs = Date.now();
+    const missKey = `roster_${hashClientIp(getTrustedClientIp(req))}`;
 
     try {
       const url = new URL(req.url || '/', 'http://localhost');
@@ -27,6 +33,22 @@ function createHandler(deps = {}) {
         return sendJson(res, 400, { error: 'Valid 6-character classCode is required' });
       }
 
+      const limit = await store.checkAndRecordRateLimit(
+        missKey,
+        'check',
+        nowMs,
+        MAX_MISS_PROBES,
+        WINDOW_MS
+      );
+      if (limit.blocked) {
+        return sendJson(
+          res,
+          429,
+          { error: `Too many invalid class lookups. Try again in ${limit.retryAfterSec}s.` },
+          { 'Retry-After': String(limit.retryAfterSec) }
+        );
+      }
+
       const docs = await store.querySessionsByClassCode(classCode, [
         'roomCode',
         'classCode',
@@ -35,6 +57,11 @@ function createHandler(deps = {}) {
         'currentTurn',
         'players',
       ]);
+
+      if (docs.length === 0) {
+        await store.checkAndRecordRateLimit(missKey, 'fail', nowMs, MAX_MISS_PROBES, WINDOW_MS);
+        return sendJson(res, 200, { classCode, teams: [] });
+      }
 
       const maskSeat = (slot) => (slot && slot.name ? { occupied: true, name: slot.name } : null);
       const teams = docs

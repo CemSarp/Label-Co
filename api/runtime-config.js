@@ -17,9 +17,9 @@ module.exports = function handler(req, res) {
 
   const missing = REQUIRED_FIREBASE_ENV.filter((key) => !process.env[key]);
   if (missing.length > 0) {
+    console.error('[runtime-config] Missing env vars:', missing.join(', '));
     return sendJson(res, 500, {
-      error: 'Runtime Firebase configuration is missing',
-      missing,
+      error: 'Runtime Firebase configuration is not available',
     });
   }
 

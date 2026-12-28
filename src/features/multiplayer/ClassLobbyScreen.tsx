@@ -43,9 +43,13 @@ export function ClassLobbyScreen({ classCode, onTeamJoined, onBack }: ClassLobby
 
   const handleClaim = async (roomCode: string, role: RoleId) => {
     const cleanName = playerName.trim();
-    const pin = reclaimPin.trim() || '1234';
+    const pin = reclaimPin.trim();
     if (!cleanName) {
       setError('Enter your name first before claiming a desk.');
+      return;
+    }
+    if (pin && pin.length < 4) {
+      setError('Reconnect PIN must be at least 4 characters, or leave blank for device-only lock.');
       return;
     }
     setJoiningKey(`${roomCode}:${role}`);
@@ -121,7 +125,7 @@ export function ClassLobbyScreen({ classCode, onTeamJoined, onBack }: ClassLobby
               maxLength={8}
               value={reclaimPin}
               onChange={(e) => setReclaimPin(e.target.value)}
-              placeholder="Protects your seat if you refresh"
+              placeholder="Optional (4+ chars) to reclaim on another device"
               className="w-full px-3 py-2 rounded-lg border border-[#1C1B18]/15 bg-white font-mono text-sm"
             />
           </div>

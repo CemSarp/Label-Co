@@ -359,4 +359,95 @@ describe('Server-Authoritative API, Concurrency & Security Suite', () => {
     expect(store._debug.privates.size).toBe(0);
     expect(store._debug.turns.size).toBe(0);
   });
+
+  it('blocks red-team exploits: seat PIN brute-force, room flooding, oversized pre-parsed bodies, junk payload injection, and class-code scanning', async () => {
+    const createH = createRoomMod.createHandler({ store, verifyIdToken: makeMockAuth('uid-host') });
+    const ipHdr = { 'x-vercel-forwarded-for': '203.0.113.44' };
+
+    // 1. Oversized pre-parsed JSON body (> 64 KB) rejected with 413
+    const res413 = makeRes();
+    await createH(
+      { method: 'POST', headers: ipHdr, body: { hostName: 'A', junk: 'X'.repeat(70000) } },
+      res413
+    );
+    expect(res413.statusCode).toBe(413);
+
+    // 2. Room creation flooding throttled after 8 rooms per IP
+    let lastRoom = '';
+    for (let i = 0; i < 8; i++) {
+      const r = makeRes();
+      await createH({ method: 'POST', headers: ipHdr, body: { hostName: `H${i}` } }, r);
+      expect(r.statusCode).toBe(200);
+      lastRoom = r.json().roomCode;
+    }
+    const rFlood = makeRes();
+    await createH({ method: 'POST', headers: ipHdr, body: { hostName: 'Flood' } }, rFlood);
+    expect(rFlood.statusCode).toBe(429);
+
+    // 3. Blank PIN locks seat strictly to UID (no default '1234' hijack!) + brute-force PIN guessing hits 429
+    const joinOwner = joinRoomMod.createHandler({ store, verifyIdToken: makeMockAuth('uid-owner') });
+    const rOwn = makeRes();
+    await joinOwner(
+      { method: 'POST', headers: { 'x-vercel-forwarded-for': '203.0.113.10' }, body: { roomCode: lastRoom, playerName: 'Owner', role: 'sales', reclaimPin: '' } },
+      rOwn
+    );
+    expect(rOwn.statusCode).toBe(200);
+
+    const joinBrute = joinRoomMod.createHandler({ store, verifyIdToken: makeMockAuth('uid-brute') });
+    for (let i = 0; i < 6; i++) {
+      const rTry = makeRes();
+      await joinBrute(
+        { method: 'POST', headers: { 'x-vercel-forwarded-for': '203.0.113.99' }, body: { roomCode: lastRoom, playerName: 'Eve', role: 'sales', reclaimPin: `123${i}` } },
+        rTry
+      );
+      expect(rTry.statusCode).toBe(409);
+      expect(rTry.json().currentName).toBeUndefined(); // Never leaks seated student name
+    }
+    const rLocked = makeRes();
+    await joinBrute(
+      { method: 'POST', headers: { 'x-vercel-forwarded-for': '203.0.113.99' }, body: { roomCode: lastRoom, playerName: 'Eve', role: 'sales', reclaimPin: '9999' } },
+      rLocked
+    );
+    expect(rLocked.statusCode).toBe(429);
+
+    // 4. Decision payload schema-stripping removes injected junk/tamper fields BEFORE writing _private/state
+    const joinProd = joinRoomMod.createHandler({ store, verifyIdToken: makeMockAuth('uid-prod') });
+    await joinProd(
+      { method: 'POST', headers: { 'x-vercel-forwarded-for': '203.0.113.11' }, body: { roomCode: lastRoom, playerName: 'Prod', role: 'production', reclaimPin: '' } },
+      makeRes()
+    );
+    const decOwner = decisionMod.createHandler({ store, verifyIdToken: makeMockAuth('uid-owner') });
+    await decOwner({ method: 'POST', body: { roomCode: lastRoom, action: 'start' } }, makeRes());
+    const rSan = makeRes();
+    await decOwner(
+      {
+        method: 'POST',
+        body: {
+          roomCode: lastRoom,
+          action: 'lock',
+          role: 'sales',
+          turn: 1,
+          decision: { forecast: 1850, unitPrice: 999999, injectedEvil: 'payload', cost: -500000 },
+        },
+      },
+      rSan
+    );
+    expect(rSan.statusCode).toBe(200);
+    const storedLocked = store._debug.privates.get(lastRoom).lockedDecisions.sales;
+    expect(storedLocked.injectedEvil).toBeUndefined();
+    expect(storedLocked.cost).toBeUndefined();
+    expect(storedLocked.unitPrice).toBe(72); // Clamped to maxPrice
+
+    // 5. Class-roster nonexistent class-code scanning hits 429 after 25 misses
+    const rosterH = rosterMod.createHandler({ store });
+    const scanHdr = { 'x-vercel-forwarded-for': '203.0.113.77' };
+    for (let i = 0; i < 25; i++) {
+      const rr = makeRes();
+      await rosterH({ method: 'GET', url: `/api/class-roster?classCode=ZZZ0${String(i).padStart(2, '0')}`, headers: scanHdr }, rr);
+      expect(rr.statusCode).toBe(200);
+    }
+    const rScanBlock = makeRes();
+    await rosterH({ method: 'GET', url: '/api/class-roster?classCode=ZZZ999', headers: scanHdr }, rScanBlock);
+    expect(rScanBlock.statusCode).toBe(429);
+  });
 });

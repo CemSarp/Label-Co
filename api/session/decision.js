@@ -1,15 +1,23 @@
-const { sendJson, parseJsonBody, verifyFirebaseIdToken } = require('../_auth');
+const { sendJson, sendError, parseJsonBody, verifyFirebaseIdToken } = require('../_auth');
 const { getDefaultStore } = require('../_store');
 const engine = require('../_engine.cjs');
 
 const ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
 const ROLES = ['sales', 'production', 'purchasing', 'logistics'];
 
+function sanitizeRoleDecision(role, gameState, rawDecision) {
+  const raw = rawDecision && typeof rawDecision === 'object' ? rawDecision : {};
+  if (role === 'sales') return engine.sanitizeSalesInput(raw);
+  if (role === 'production') return engine.sanitizeProductionInput(gameState, raw);
+  if (role === 'purchasing') return engine.sanitizePurchasingInput(gameState, raw);
+  return engine.sanitizeLogisticsInput(gameState, raw);
+}
+
 function buildCompleteDecisionBundle(publicState, lockedDecisions) {
   const bundle = {};
   for (const role of ROLES) {
     if (lockedDecisions && lockedDecisions[role]) {
-      bundle[role] = lockedDecisions[role];
+      bundle[role] = sanitizeRoleDecision(role, publicState, lockedDecisions[role]);
     } else {
       bundle[role] = engine.computeAiCopilotDecision(publicState, role);
     }
@@ -28,7 +36,7 @@ function createHandler(deps = {}) {
 
     const auth = await verifyFirebaseIdToken(req, deps);
     if (!auth.valid) {
-      return sendJson(res, 401, { error: 'Authentication required', reason: auth.reason });
+      return sendJson(res, 401, { error: 'Authentication required' });
     }
 
     try {
@@ -123,9 +131,11 @@ function createHandler(deps = {}) {
           };
         }
 
-        // Validate decision server-side before locking (never trust client-computed costs!)
+        // Strictly sanitize and schema-strip client decision BEFORE storing in Firestore
+        const cleanDecision = sanitizeRoleDecision(role, publicDoc.gameState, decision);
+
         if (role === 'logistics') {
-          const check = engine.evaluateLogisticsPlan(publicDoc.gameState, decision || {});
+          const check = engine.evaluateLogisticsPlan(publicDoc.gameState, cleanDecision);
           if (!check.isValid) {
             return {
               abort: true,
@@ -134,7 +144,7 @@ function createHandler(deps = {}) {
           }
         }
 
-        lockedDecisions[role] = decision || {};
+        lockedDecisions[role] = cleanDecision;
         submissions[role] = true;
 
         // Check if all human-seated roles have now locked
@@ -160,7 +170,6 @@ function createHandler(deps = {}) {
         }
 
         // All seated players are locked -> atomically resolve round with deterministic engine
-        // Any unoccupied seats (1-3 player rooms) are seamlessly filled by AI Co-Pilot
         const fullBundle = buildCompleteDecisionBundle(publicDoc.gameState, lockedDecisions);
         const resolved = engine.resolveRound(publicDoc.gameState, privateDoc.privateState, fullBundle);
 
@@ -229,8 +238,7 @@ function createHandler(deps = {}) {
 
       return sendJson(res, outcome.status, outcome.body);
     } catch (err) {
-      const status = (err && err.statusCode) || 500;
-      return sendJson(res, status, { error: (err && err.message) || 'Failed to process decision' });
+      return sendError(res, err, 'Failed to process decision');
     }
   };
 }

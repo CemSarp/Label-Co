@@ -403,31 +403,48 @@ function createFirestoreStoreAdapter() {
     },
 
     async checkAndRecordRateLimit(key, mode, nowMs, maxAttempts, windowMs) {
+      // Safe document ID (only alphanumeric + dash/underscore)
+      const safeKey = String(key).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 96);
+
+      // Layer 1: Fast warm-instance in-memory burst shield (prevents concurrent Lambda race bursts)
+      if (!createFirestoreStoreAdapter._memShield) {
+        createFirestoreStoreAdapter._memShield = new Map();
+      }
+      const mem = createFirestoreStoreAdapter._memShield;
+      const memEntry = mem.get(safeKey);
+      if (mode === 'clear') {
+        mem.delete(safeKey);
+      } else if (memEntry && nowMs - memEntry.windowStart < windowMs && memEntry.failures >= maxAttempts) {
+        return {
+          blocked: true,
+          retryAfterSec: Math.max(1, Math.ceil((memEntry.windowStart + windowMs - nowMs) / 1000)),
+        };
+      }
+
+      // Layer 2: Persistent Firestore OCC transactional counter across all cold-start instances
       try {
         const { projectId } = await getGoogleAccessToken();
-        const docName = rateLimitPath(projectId, key);
-        let entry = null;
-        try {
-          const { data } = await rest(`/_rateLimits/${key}`, 'GET');
-          const parsed = fromFirestoreDocument(data);
-          if (parsed) entry = parsed.data;
-        } catch (err) {
-          if (!err || err.status !== 404) throw err;
-        }
+        const docName = rateLimitPath(projectId, safeKey);
 
         if (mode === 'clear') {
-          if (entry) {
-            await rest(':commit', 'POST', { writes: [{ delete: docName }] }).catch(() => {});
-          }
+          await rest(':commit', 'POST', { writes: [{ delete: docName }] }).catch(() => {});
           return { blocked: false, remaining: maxAttempts };
         }
 
-        const expired = !entry || nowMs - Number(entry.windowStart || 0) >= windowMs;
-        const failures = expired ? 0 : Number(entry.failures || 0);
-        const windowStart = expired ? nowMs : Number(entry.windowStart || nowMs);
-
         if (mode === 'check') {
+          let entry = null;
+          try {
+            const { data } = await rest(`/_rateLimits/${safeKey}`, 'GET');
+            const parsed = fromFirestoreDocument(data);
+            if (parsed) entry = parsed.data;
+          } catch (err) {
+            if (!err || err.status !== 404) throw err;
+          }
+          const expired = !entry || nowMs - Number(entry.windowStart || 0) >= windowMs;
+          const failures = expired ? 0 : Number(entry.failures || 0);
+          const windowStart = expired ? nowMs : Number(entry.windowStart || nowMs);
           if (failures >= maxAttempts) {
+            mem.set(safeKey, { failures, windowStart });
             return {
               blocked: true,
               retryAfterSec: Math.max(1, Math.ceil((windowStart + windowMs - nowMs) / 1000)),
@@ -436,24 +453,57 @@ function createFirestoreStoreAdapter() {
           return { blocked: false, remaining: maxAttempts - failures };
         }
 
-        // mode === 'fail'
-        const nextFailures = failures + 1;
-        await rest(':commit', 'POST', {
-          writes: [
-            {
-              update: {
-                name: docName,
-                fields: toFirestoreFields({ failures: nextFailures, windowStart, updatedAt: nowMs }),
-              },
-            },
-          ],
-        });
-        return {
-          blocked: nextFailures >= maxAttempts,
-          remaining: Math.max(0, maxAttempts - nextFailures),
-        };
-      } catch {
-        // Fallback safely if Service Account isn't configured in dev
+        // mode === 'fail': atomic readWrite OCC transaction prevents parallel brute-force race
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const { data: txData } = await rest(':beginTransaction', 'POST', {
+            options: { readWrite: {} },
+          });
+          const transaction = txData.transaction;
+          try {
+            const { data: batchResp } = await rest(':batchGet', 'POST', {
+              documents: [docName],
+              transaction,
+            });
+            let entry = null;
+            if (Array.isArray(batchResp) && batchResp[0] && batchResp[0].found) {
+              const parsed = fromFirestoreDocument(batchResp[0].found);
+              if (parsed) entry = parsed.data;
+            }
+            const expired = !entry || nowMs - Number(entry.windowStart || 0) >= windowMs;
+            const prevFailures = expired ? 0 : Number(entry.failures || 0);
+            const windowStart = expired ? nowMs : Number(entry.windowStart || nowMs);
+            const nextFailures = prevFailures + 1;
+
+            await rest(':commit', 'POST', {
+              transaction,
+              writes: [
+                {
+                  update: {
+                    name: docName,
+                    fields: toFirestoreFields({ failures: nextFailures, windowStart, updatedAt: nowMs }),
+                  },
+                },
+              ],
+            });
+            mem.set(safeKey, { failures: nextFailures, windowStart });
+            return {
+              blocked: nextFailures >= maxAttempts,
+              remaining: Math.max(0, maxAttempts - nextFailures),
+            };
+          } catch (txErr) {
+            await rest(':rollback', 'POST', { transaction }).catch(() => {});
+            const retryable = txErr && (txErr.status === 409 || txErr.status === 412 || txErr.status === 503);
+            if (retryable && attempt < 2) continue;
+            throw txErr;
+          }
+        }
+        return { blocked: true, retryAfterSec: 60 };
+      } catch (err) {
+        console.error('[RateLimit] Persistent store error:', err && err.message ? err.message : err);
+        // Fail CLOSED in production so rate-limit outages cannot disable brute-force protection
+        if (process.env.VERCEL_ENV === 'production') {
+          return { blocked: true, retryAfterSec: 60 };
+        }
         return { blocked: false, remaining: maxAttempts };
       }
     },

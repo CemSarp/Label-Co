@@ -1,4 +1,4 @@
-const { sendJson, parseJsonBody, verifyFirebaseIdToken } = require('../_auth');
+const { sendJson, sendError, parseJsonBody, verifyFirebaseIdToken } = require('../_auth');
 const { getDefaultStore } = require('../_store');
 const engine = require('../_engine.cjs');
 
@@ -23,7 +23,7 @@ function createHandler(deps = {}) {
 
     const auth = await verifyFirebaseIdToken(req, deps);
     if (!auth.valid) {
-      return sendJson(res, 401, { error: 'Authentication required', reason: auth.reason });
+      return sendJson(res, 401, { error: 'Authentication required' });
     }
 
     try {
@@ -108,8 +108,7 @@ function createHandler(deps = {}) {
 
       return sendJson(res, outcome.status, outcome.body);
     } catch (err) {
-      const status = (err && err.statusCode) || 500;
-      return sendJson(res, status, { error: (err && err.message) || 'Failed to record vote' });
+      return sendError(res, err, 'Failed to record vote');
     }
   };
 }

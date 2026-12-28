@@ -34,6 +34,16 @@ function sendJson(res, statusCode, payload, extraHeaders) {
   res.end(JSON.stringify(payload));
 }
 
+// Never leak internal stack traces, OAuth responses, or Firestore paths on 5xx errors
+function sendError(res, err, fallbackMessage) {
+  const status = (err && err.statusCode) || 500;
+  if (status >= 500) {
+    console.error(`[API 5xx] ${fallbackMessage}:`, err && err.message ? err.message : err);
+    return sendJson(res, status, { error: fallbackMessage });
+  }
+  return sendJson(res, status, { error: (err && err.message) || fallbackMessage });
+}
+
 function readRawBody(req, maxBytes = DEFAULT_MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -64,6 +74,13 @@ function readRawBody(req, maxBytes = DEFAULT_MAX_BODY_BYTES) {
 }
 
 async function parseJsonBody(req, maxBytes = DEFAULT_MAX_BODY_BYTES) {
+  const contentLen = req.headers && Number(req.headers['content-length']);
+  if (Number.isFinite(contentLen) && contentLen > maxBytes) {
+    const err = new Error('Request body too large');
+    err.statusCode = 413;
+    throw err;
+  }
+
   if (req.body !== undefined && req.body !== null) {
     if (typeof req.body === 'string') {
       if (Buffer.byteLength(req.body, 'utf8') > maxBytes) {
@@ -83,6 +100,12 @@ async function parseJsonBody(req, maxBytes = DEFAULT_MAX_BODY_BYTES) {
       return text ? JSON.parse(text) : {};
     }
     if (typeof req.body === 'object') {
+      // Guard pre-parsed Vercel body objects against oversized payload abuse
+      if (Buffer.byteLength(JSON.stringify(req.body), 'utf8') > maxBytes) {
+        const err = new Error('Request body too large');
+        err.statusCode = 413;
+        throw err;
+      }
       return req.body;
     }
   }
@@ -100,10 +123,16 @@ function safeEqual(a, b) {
 function hashReclaimPin(roomCode, role, pin) {
   const cleanPin = String(pin || '').trim();
   if (!cleanPin) return null;
-  const pepper = process.env.ADMIN_SESSION_SECRET || process.env.FIREBASE_PROJECT_ID || 'label-co-pin';
+  const pepper = process.env.ADMIN_SESSION_SECRET || '';
+  if (!pepper && process.env.VERCEL_ENV === 'production') {
+    const err = new Error('Server security secret is not configured');
+    err.statusCode = 500;
+    throw err;
+  }
+  const effectivePepper = pepper || process.env.FIREBASE_PROJECT_ID || 'label-co-dev-pin';
   return crypto
-    .createHmac('sha256', pepper)
-    .update(`${String(roomCode).toUpperCase()}:${role}:${cleanPin}`)
+    .createHmac('sha256', effectivePepper)
+    .update(`reclaim-v2:${String(roomCode).toUpperCase()}:${role}:${cleanPin}`)
     .digest('hex');
 }
 
@@ -238,14 +267,23 @@ async function verifyFirebaseIdToken(req, options = {}) {
     if (typeof payload.exp !== 'number' || payload.exp <= nowSec) {
       return { valid: false, reason: 'token_expired' };
     }
+    if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) {
+      return { valid: false, reason: 'invalid_iat' };
+    }
+    if (typeof payload.auth_time === 'number' && payload.auth_time > nowSec + 300) {
+      return { valid: false, reason: 'invalid_auth_time' };
+    }
     if (payload.aud !== projectId) {
       return { valid: false, reason: 'audience_mismatch' };
     }
     if (payload.iss !== `https://securetoken.google.com/${projectId}`) {
       return { valid: false, reason: 'issuer_mismatch' };
     }
-    if (typeof payload.sub !== 'string' || !payload.sub) {
-      return { valid: false, reason: 'missing_subject' };
+    if (typeof payload.sub !== 'string' || !payload.sub || payload.sub.length > 128) {
+      return { valid: false, reason: 'invalid_subject' };
+    }
+    if (!payload.firebase || typeof payload.firebase !== 'object') {
+      return { valid: false, reason: 'missing_firebase_claim' };
     }
 
     return {
@@ -261,6 +299,7 @@ async function verifyFirebaseIdToken(req, options = {}) {
 module.exports = {
   TOKEN_TTL_MS,
   sendJson,
+  sendError,
   parseJsonBody,
   safeEqual,
   hashReclaimPin,

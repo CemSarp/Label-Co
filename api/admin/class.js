@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { sendJson, parseJsonBody, verifyAdminToken, extractBearerToken } = require('../_auth');
+const { sendJson, sendError, parseJsonBody, verifyAdminToken, extractBearerToken } = require('../_auth');
 const { getDefaultStore } = require('../_store');
 const engine = require('../_engine.cjs');
 
@@ -382,9 +382,7 @@ function createHandler(deps = {}) {
 
       return sendJson(res, 400, { error: 'Unsupported admin action' });
     } catch (error) {
-      console.error('Admin class API error:', error);
-      const status = (error && error.statusCode) || 500;
-      return sendJson(res, status, { error: (error && error.message) || 'Admin operation failed' });
+      return sendError(res, error, 'Admin operation failed');
     }
   };
 }

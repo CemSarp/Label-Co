@@ -1,9 +1,18 @@
 const crypto = require('node:crypto');
-const { sendJson, parseJsonBody, verifyFirebaseIdToken } = require('../_auth');
+const {
+  sendJson,
+  sendError,
+  parseJsonBody,
+  verifyFirebaseIdToken,
+  getTrustedClientIp,
+  hashClientIp,
+} = require('../_auth');
 const { getDefaultStore } = require('../_store');
 const engine = require('../_engine.cjs');
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const MAX_ROOMS_PER_WINDOW = 8;
+const RATE_WINDOW_MS = 15 * 60 * 1000;
 
 function generateRoomCode() {
   const bytes = crypto.randomBytes(6);
@@ -25,7 +34,28 @@ function createHandler(deps = {}) {
 
     const auth = await verifyFirebaseIdToken(req, deps);
     if (!auth.valid) {
-      return sendJson(res, 401, { error: 'Authentication required', reason: auth.reason });
+      return sendJson(res, 401, { error: 'Authentication required' });
+    }
+
+    // Anti-flood room creation throttle per IP (exempts verified instructor admins)
+    const nowMs = Date.now();
+    const rateKey = `create_${hashClientIp(getTrustedClientIp(req))}`;
+    if (!auth.isAdmin) {
+      const limit = await store.checkAndRecordRateLimit(
+        rateKey,
+        'check',
+        nowMs,
+        MAX_ROOMS_PER_WINDOW,
+        RATE_WINDOW_MS
+      );
+      if (limit.blocked) {
+        return sendJson(
+          res,
+          429,
+          { error: `Room creation limit reached. Try again in ${limit.retryAfterSec}s.` },
+          { 'Retry-After': String(limit.retryAfterSec) }
+        );
+      }
     }
 
     try {
@@ -51,7 +81,7 @@ function createHandler(deps = {}) {
         advisorMode: settings.advisorMode,
         eventsEnabled: settings.eventsEnabled,
         roundTimerSeconds: settings.roundTimerSeconds,
-        seed: `ROOM-${roomCode}-${crypto.randomBytes(4).toString('hex')}`,
+        seed: `ROOM-${roomCode}-${crypto.randomBytes(8).toString('hex')}`,
       });
 
       const nowIso = new Date().toISOString();
@@ -81,10 +111,18 @@ function createHandler(deps = {}) {
       };
 
       await store.createSessionAtomic(roomCode, publicDoc, privateDoc);
+      if (!auth.isAdmin) {
+        await store.checkAndRecordRateLimit(
+          rateKey,
+          'fail',
+          nowMs,
+          MAX_ROOMS_PER_WINDOW,
+          RATE_WINDOW_MS
+        );
+      }
       return sendJson(res, 200, { ok: true, roomCode });
     } catch (err) {
-      const status = (err && err.statusCode) || 500;
-      return sendJson(res, status, { error: (err && err.message) || 'Failed to create room' });
+      return sendError(res, err, 'Failed to create room');
     }
   };
 }

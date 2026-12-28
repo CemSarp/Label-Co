@@ -75,9 +75,13 @@ export function LobbyScreen({
     setError('');
     const code = roomCode.trim().toUpperCase();
     const name = playerName.trim();
-    const pin = reclaimPin.trim() || '1234';
+    const pin = reclaimPin.trim();
     if (code.length !== 6 || !name) {
       setError('Enter a 6-character room code and your name.');
+      return;
+    }
+    if (pin && pin.length < 4) {
+      setError('Reconnect PIN must be at least 4 characters, or leave blank for device-only lock.');
       return;
     }
     setBusy(true);
@@ -100,9 +104,13 @@ export function LobbyScreen({
     e.preventDefault();
     setError('');
     const name = hostName.trim();
-    const pin = hostPin.trim() || '1234';
+    const pin = hostPin.trim();
     if (!name) {
       setError('Enter your name to host a room.');
+      return;
+    }
+    if (pin && pin.length < 4) {
+      setError('Reconnect PIN must be at least 4 characters, or leave blank for device-only lock.');
       return;
     }
     setBusy(true);
@@ -307,7 +315,7 @@ export function LobbyScreen({
                       maxLength={8}
                       value={reclaimPin}
                       onChange={(e) => setReclaimPin(e.target.value)}
-                      placeholder="For reconnect"
+                      placeholder="Optional (4+ chars)"
                       className="w-full px-3 py-2 rounded-lg border border-[#1C1B18]/15 bg-white font-mono text-sm"
                     />
                   </div>
@@ -374,7 +382,7 @@ export function LobbyScreen({
                       maxLength={8}
                       value={hostPin}
                       onChange={(e) => setHostPin(e.target.value)}
-                      placeholder="Protects your seat"
+                      placeholder="Optional (4+ chars)"
                       className="w-full px-3 py-2 rounded-lg border border-[#1C1B18]/15 bg-white font-mono text-sm"
                     />
                   </div>

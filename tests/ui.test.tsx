@@ -148,8 +148,11 @@ describe('UI Workbenches, Challenge Mode Isolation & Security Headers', () => {
       vercel.headers[0].headers.map((h: { key: string; value: string }) => [h.key, h.value])
     );
     expect(headers['X-Frame-Options']).toBe('DENY');
+    expect(headers['Strict-Transport-Security']).toContain('max-age=');
+    expect(headers['Cross-Origin-Opener-Policy']).toBe('same-origin');
     expect(headers['Content-Security-Policy']).not.toContain('unsafe-eval');
     expect(headers['Content-Security-Policy']).not.toContain('cdn.tailwindcss.com');
+    expect(headers['Content-Security-Policy']).not.toContain('*.googleapis.com');
 
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
     expect(html).not.toContain('babel.min.js');

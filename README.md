@@ -4,7 +4,7 @@
 
 Take command of a Turkish corrugated-box and adhesive-label manufacturer from **₺100,000** starting working capital across **8, 12 (classroom standard), or 20 rounds**. Play **Solo** (with optional AI Co-Pilot assistance), in **1–4 player multiplayer rooms**, or in synchronized **classroom tournaments of up to 40 teams** sharing deterministic market shocks.
 
-**Live Production (v1 `main`):** [https://label-and-co-sim.vercel.app](https://label-and-co-sim.vercel.app)
+**Live Production:** [https://label-and-co-sim.vercel.app](https://label-and-co-sim.vercel.app)
 
 ![Label & Co. v2 Landing & Interactive 3D Supply Chain Diorama](docs/screenshots/01-mode-select.png)
 
@@ -178,7 +178,7 @@ Deploy `firestore.rules` to your Firebase project (`firebase deploy --only fires
 │       └── multiplayer/            # LobbyScreen, ClassLobbyScreen, WaitingRoomScreen, AdminPanelScreen
 ├── tests/
 │   ├── engine.test.ts              # 9 suites: forecasting, elasticity, MRP/TPM, dual-sourcing, 2-Opt/3PL, exact ₺1 conservation, Monte Carlo
-│   ├── api.test.ts                 # 5 suites: OCC lock races, seat-hijack defense, cost-tamper rejection, deadlock rescue, deep cleanup
+│   ├── api.test.ts                 # 6 suites: OCC lock races, seat-hijack & brute-force defense, payload strip, 413/429 limits, cleanup
 │   └── ui.test.tsx                 # 4 suites: Challenge-mode advisor hiding, student coaching/hints, Solo E2E flow, strict CSP headers
 ├── firestore.rules                 # Server-authoritative read-only sessions, seatUids isolation, validated drafts/{role}
 ├── vercel.json                     # Vite build config + strict CSP (no unsafe-eval) + security headers
