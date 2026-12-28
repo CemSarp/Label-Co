@@ -3,6 +3,22 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import { Html, OrbitControls, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import type { PromoTierId, SlaTierId } from '../../engine';
+import {
+  BallisticSparks,
+  EuroPalletStack,
+  ParticlePlume,
+  RealisticVehicle,
+  STUDIO_GL_CONFIG,
+  SpringLiftGroup,
+  StudioRig,
+  TexturedCarton,
+} from '../../components/three/SceneKit';
+import {
+  getAsphaltTextures,
+  getBillboardTexture,
+  getConcreteTextures,
+  getHazardStripeTexture,
+} from '../../components/three/textures';
 
 export interface DemandStage3DProps {
   expectedDemand: number;
@@ -19,83 +35,31 @@ export interface DemandStage3DProps {
   onToggleSla: () => void;
 }
 
-function PalletStack({
-  position,
-  color,
-  ghost = false,
-  paused = false,
-}: {
-  position: [number, number, number];
-  color: string;
-  ghost?: boolean;
-  paused?: boolean;
-}) {
-  const ref = useRef<THREE.Group>(null);
-  useFrame(({ clock }) => {
-    if (!ref.current || !ghost || paused) return;
-    ref.current.position.y = position[1] + Math.sin(clock.getElapsedTime() * 2.4 + position[0]) * 0.03;
-  });
-
-  return (
-    <group ref={ref} position={position}>
-      {/* Wooden Euro-pallet base */}
-      <mesh position={[0, 0.03, 0]}>
-        <boxGeometry args={[0.42, 0.06, 0.42]} />
-        <meshStandardMaterial color="#9E7749" roughness={0.85} transparent={ghost} opacity={ghost ? 0.3 : 1} />
-      </mesh>
-      {/* 2x2 stacked shipping cartons */}
-      {[
-        [-0.09, 0.16, -0.09],
-        [0.09, 0.16, -0.09],
-        [-0.09, 0.16, 0.09],
-        [0.09, 0.16, 0.09],
-        [-0.08, 0.34, 0],
-        [0.08, 0.34, 0],
-      ].map(([cx, cy, cz], idx) => (
-        <RoundedBox key={idx} args={[0.16, 0.16, 0.16]} radius={0.015} position={[cx, cy, cz]}>
-          <meshStandardMaterial
-            color={color}
-            roughness={0.5}
-            transparent={ghost}
-            opacity={ghost ? 0.32 : 1}
-            wireframe={ghost}
-          />
-        </RoundedBox>
-      ))}
-    </group>
-  );
-}
-
 function PromoBillboard3D({
   promoTier,
   hovered,
+  paused,
   onHover,
   onClick,
   isLocked,
 }: {
   promoTier: PromoTierId;
   hovered: boolean;
+  paused: boolean;
   onHover: (v: boolean) => void;
   onClick: () => void;
   isLocked: boolean;
 }) {
-  const bgColor =
-    promoTier === 'campaign'
-      ? '#C84B24'
-      : promoTier === 'trade'
-      ? '#B86B11'
-      : '#57524A';
-  const badgeText =
-    promoTier === 'campaign'
-      ? 'NATIONAL CAMPAIGN · +13%'
-      : promoTier === 'trade'
-      ? 'TRADE PROMO · +7%'
-      : 'ORGANIC · ₺0';
+  const bannerTex = useMemo(() => getBillboardTexture(promoTier), [promoTier]);
+  const lit = promoTier !== 'none';
 
   return (
-    <group
+    <SpringLiftGroup
       position={[-2.55, 0, -1.25]}
       rotation={[0, 0.28, 0]}
+      targetY={hovered ? 0.08 : 0}
+      targetScale={hovered ? 1.03 : 1}
+      paused={paused}
       onPointerOver={(e) => {
         e.stopPropagation();
         if (!isLocked) onHover(true);
@@ -106,50 +70,72 @@ function PromoBillboard3D({
         if (!isLocked) onClick();
       }}
     >
-      {/* Steel gantry legs */}
-      {[-0.65, 0.65].map((lx) => (
-        <mesh key={lx} position={[lx, 0.65, 0]}>
-          <cylinderGeometry args={[0.045, 0.055, 1.3, 10]} />
-          <meshStandardMaterial color="#3A3832" metalness={0.45} roughness={0.5} />
+      {/* Brushed Steel Truss Gantry Legs + Cross Brace */}
+      {[-0.68, 0.68].map((lx) => (
+        <mesh key={lx} position={[lx, 0.68, 0]} castShadow>
+          <cylinderGeometry args={[0.048, 0.06, 1.36, 12]} />
+          <meshStandardMaterial color="#3A3832" metalness={0.72} roughness={0.32} />
         </mesh>
       ))}
-      {/* Billboard cabinet */}
-      <RoundedBox args={[1.68, 0.88, 0.14]} radius={0.04} position={[0, 1.25, 0]}>
-        <meshStandardMaterial color="#1C1B18" roughness={0.45} />
+      <mesh position={[0, 0.65, 0]} castShadow>
+        <boxGeometry args={[1.4, 0.06, 0.06]} />
+        <meshStandardMaterial color="#2C2A26" metalness={0.7} roughness={0.35} />
+      </mesh>
+      {/* Maintenance Catwalk */}
+      <mesh position={[0, 0.78, 0.16]} castShadow>
+        <boxGeometry args={[1.65, 0.04, 0.24]} />
+        <meshStandardMaterial color="#4A4741" metalness={0.6} roughness={0.45} />
+      </mesh>
+
+      {/* Billboard Steel Frame Cabinet */}
+      <RoundedBox args={[1.82, 0.96, 0.16]} radius={0.04} position={[0, 1.3, 0]} castShadow receiveShadow>
+        <meshStandardMaterial color="#1C1B18" metalness={0.55} roughness={0.38} />
       </RoundedBox>
-      {/* Illuminated banner face */}
-      <mesh position={[0, 1.25, 0.08]}>
-        <planeGeometry args={[1.52, 0.72]} />
+
+      {/* High-Res Printed Graphic Billboard Face */}
+      <mesh position={[0, 1.3, 0.088]}>
+        <planeGeometry args={[1.68, 0.84]} />
         <meshStandardMaterial
-          color={bgColor}
-          emissive={bgColor}
-          emissiveIntensity={hovered ? 0.55 : promoTier === 'none' ? 0.1 : 0.35}
-          roughness={0.35}
+          map={bannerTex}
+          emissiveMap={bannerTex}
+          emissive="#FFFFFF"
+          emissiveIntensity={hovered ? 0.65 : lit ? 0.42 : 0.14}
+          roughness={0.32}
         />
       </mesh>
-      {/* Overhead floodlights */}
-      {[-0.45, 0.45].map((fx) => (
-        <mesh key={fx} position={[fx, 1.72, 0.14]}>
-          <boxGeometry args={[0.14, 0.05, 0.12]} />
-          <meshStandardMaterial
-            color="#FDFBF7"
-            emissive={promoTier === 'none' ? '#000000' : '#FFE4A3'}
-            emissiveIntensity={promoTier === 'none' ? 0 : 0.8}
-          />
-        </mesh>
+
+      {/* Overhead Floodlight Fixtures + Soft Volumetric Light Cones */}
+      {[-0.48, 0.48].map((fx) => (
+        <group key={fx} position={[fx, 1.82, 0.26]}>
+          <mesh rotation={[0.4, 0, 0]}>
+            <boxGeometry args={[0.16, 0.06, 0.14]} />
+            <meshStandardMaterial
+              color="#FFF9E6"
+              emissive={lit ? '#FFE196' : '#000000'}
+              emissiveIntensity={lit ? 1.8 : 0}
+            />
+          </mesh>
+          {lit && (
+            <mesh position={[0, -0.45, -0.05]} rotation={[-0.18, 0, 0]}>
+              <coneGeometry args={[0.42, 0.85, 16, 1, true]} />
+              <meshBasicMaterial
+                color="#FFE7A6"
+                transparent
+                opacity={promoTier === 'campaign' ? 0.16 : 0.1}
+                side={THREE.DoubleSide}
+                depthWrite={false}
+              />
+            </mesh>
+          )}
+        </group>
       ))}
 
-      <Html position={[0, 1.98, 0.08]} center style={{ pointerEvents: 'none' }}>
-        <div className="px-2 py-1 rounded bg-[#1C1B18]/88 text-[#FDFBF7] text-[9px] font-mono text-center whitespace-nowrap shadow">
-          <div className="font-bold">{badgeText}</div>
-          {!isLocked && (
-            <div className="text-[#D8D1C4] text-[8px]">
-              {hovered ? 'Click to switch promo' : 'Click billboard'}
-            </div>
-          )}
+      <Html position={[0, 2.06, 0.08]} center style={{ pointerEvents: 'none' }}>
+        <div className="px-2 py-0.5 rounded bg-[#1C1B18]/90 text-[#FDFBF7] text-[9px] font-mono text-center whitespace-nowrap shadow">
+          {hovered ? 'Click to switch promo tier ↻' : 'Click billboard to cycle promo'}
         </div>
       </Html>
-    </group>
+    </SpringLiftGroup>
   );
 }
 
@@ -170,18 +156,22 @@ function SlaContractKiosk3D({
   onClick: () => void;
   isLocked: boolean;
 }) {
-  const sealRef = useRef<THREE.Mesh>(null);
+  const sealRef = useRef<THREE.Group>(null);
   useFrame(({ clock }) => {
     if (!sealRef.current || paused) return;
-    sealRef.current.rotation.y = clock.getElapsedTime() * 0.7;
+    sealRef.current.rotation.y = clock.getElapsedTime() * 0.9;
+    sealRef.current.position.y = 1.08 + Math.sin(clock.getElapsedTime() * 2.4) * 0.035;
   });
 
   const isPriority = slaTier === 'priority';
   const sealColor = isPriority ? (slaAtRisk ? '#C23B32' : '#1E7E4E') : '#64748B';
 
   return (
-    <group
-      position={[2.7, 0, 0.55]}
+    <SpringLiftGroup
+      position={[2.75, 0, 0.62]}
+      targetY={hovered ? 0.08 : 0}
+      targetScale={hovered ? 1.04 : 1}
+      paused={paused}
       onPointerOver={(e) => {
         e.stopPropagation();
         if (!isLocked) onHover(true);
@@ -192,22 +182,63 @@ function SlaContractKiosk3D({
         if (!isLocked) onClick();
       }}
     >
-      {/* Concrete contract podium */}
-      <RoundedBox args={[1.15, 0.62, 1.0]} radius={0.05} position={[0, 0.31, 0]}>
-        <meshStandardMaterial color="#1C1B18" roughness={0.45} />
+      {/* Brushed Charcoal & Brass Pedestal */}
+      <RoundedBox args={[1.18, 0.58, 1.02]} radius={0.05} position={[0, 0.29, 0]} castShadow receiveShadow>
+        <meshStandardMaterial color="#1F1E1B" metalness={0.45} roughness={0.38} />
       </RoundedBox>
-      {/* Rotating glowing SLA Contract Seal */}
-      <mesh ref={sealRef} position={[0, 1.05, 0]}>
-        <cylinderGeometry args={[0.38, 0.38, 0.08, 24]} />
-        <meshStandardMaterial
-          color={sealColor}
-          emissive={sealColor}
-          emissiveIntensity={hovered ? 0.6 : isPriority ? 0.35 : 0.12}
-          roughness={0.3}
-          metalness={0.25}
-        />
+      <mesh position={[0, 0.6, 0]} castShadow>
+        <cylinderGeometry args={[0.42, 0.46, 0.06, 24]} />
+        <meshStandardMaterial color="#C89D54" metalness={0.85} roughness={0.22} />
       </mesh>
-      <Html position={[0, 1.56, 0]} center style={{ pointerEvents: 'none' }}>
+
+      {/* Levitating Rotating Metallic B2B Contract Medallion */}
+      <group ref={sealRef} position={[0, 1.08, 0]}>
+        <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <cylinderGeometry args={[0.36, 0.36, 0.09, 28]} />
+          <meshStandardMaterial
+            color={sealColor}
+            emissive={sealColor}
+            emissiveIntensity={hovered ? 0.6 : isPriority ? 0.38 : 0.25}
+            metalness={0.32}
+            roughness={0.28}
+          />
+        </mesh>
+        {/* Outer brushed brass rim ring */}
+        <mesh>
+          <torusGeometry args={[0.37, 0.035, 12, 32]} />
+          <meshStandardMaterial color="#DFBA73" metalness={0.9} roughness={0.18} />
+        </mesh>
+      </group>
+
+      {/* Live Particles: Emerald Celebration Sparks when Priority SLA healthy, Red Warning Sparks when at risk */}
+      {isPriority && !slaAtRisk && (
+        <ParticlePlume
+          origin={[0, 0.72, 0]}
+          color="#4CC38A"
+          count={10}
+          speed={0.65}
+          spread={0.45}
+          rise={0.85}
+          size={0.04}
+          opacity={0.75}
+          paused={paused}
+        />
+      )}
+      {isPriority && slaAtRisk && (
+        <BallisticSparks
+          origin={[0, 1.05, 0]}
+          color="#F05247"
+          count={14}
+          cycleSeconds={1.1}
+          spreadVel={1.1}
+          upVel={1.7}
+          floorY={0.62}
+          size={0.038}
+          paused={paused}
+        />
+      )}
+
+      <Html position={[0, 1.66, 0]} center style={{ pointerEvents: 'none' }}>
         <div
           className="px-2 py-0.5 rounded text-white text-[9px] font-mono text-center whitespace-nowrap shadow"
           style={{ backgroundColor: sealColor }}
@@ -221,44 +252,43 @@ function SlaContractKiosk3D({
           </div>
           {!isLocked && (
             <div className="text-white/85 text-[8px]">
-              {hovered ? 'Click to toggle SLA' : 'Click seal'}
+              {hovered ? 'Click to toggle SLA ↻' : 'Click seal'}
             </div>
           )}
         </div>
       </Html>
-    </group>
+    </SpringLiftGroup>
   );
 }
 
-function ParkedDeliveryBayTruck({ fillRatio }: { fillRatio: number }) {
+function DockLoaderConveyor({ paused }: { paused: boolean }) {
+  const cartonsRef = useRef<(THREE.Group | null)[]>([]);
+  useFrame(({ clock }) => {
+    if (paused) return;
+    const t = clock.getElapsedTime();
+    cartonsRef.current.forEach((c, idx) => {
+      if (!c) return;
+      const p = (t * 0.45 + idx / 2) % 1;
+      c.position.x = 0.72 + p * 1.05;
+    });
+  });
+
   return (
-    <group position={[2.6, 0, -1.05]} rotation={[0, -Math.PI / 2, 0]}>
-      {/* Semi Trailer */}
-      <RoundedBox args={[0.78, 0.68, 1.55]} radius={0.05} position={[0, 0.44, 0]}>
-        <meshStandardMaterial color="#FDFBF7" roughness={0.4} />
+    <group position={[0, 0, -1.05]}>
+      <RoundedBox args={[1.35, 0.14, 0.36]} radius={0.02} position={[1.25, 0.16, 0]} castShadow receiveShadow>
+        <meshStandardMaterial color="#2C2A26" metalness={0.58} roughness={0.44} />
       </RoundedBox>
-      {/* Side capacity gauge stripe */}
-      <mesh position={[0.4, 0.44, 0]}>
-        <boxGeometry args={[0.02, 0.16, Math.max(0.1, 1.35 * Math.min(1, fillRatio))]} />
-        <meshStandardMaterial
-          color={fillRatio > 1 ? '#C23B32' : fillRatio > 0.85 ? '#B86B11' : '#1F7A6B'}
-          emissive={fillRatio > 1 ? '#C23B32' : '#1F7A6B'}
-          emissiveIntensity={0.2}
-        />
-      </mesh>
-      {/* Cab */}
-      <RoundedBox args={[0.72, 0.56, 0.48]} radius={0.05} position={[0, 0.38, 1.05]}>
-        <meshStandardMaterial color="#1F7A6B" roughness={0.38} />
-      </RoundedBox>
-      {/* Wheels */}
-      {[-0.36, 0.36].map((wx) =>
-        [-0.5, 0.2, 1.05].map((wz) => (
-          <mesh key={`${wx}-${wz}`} position={[wx, 0.12, wz]} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.12, 0.12, 0.08, 12]} />
-            <meshStandardMaterial color="#1C1B18" roughness={0.8} />
-          </mesh>
-        ))
-      )}
+      {[0, 1].map((i) => (
+        <group
+          key={i}
+          ref={(el) => {
+            cartonsRef.current[i] = el;
+          }}
+          position={[0.9 + i * 0.5, 0.34, 0]}
+        >
+          <TexturedCarton size={[0.24, 0.22, 0.22]} />
+        </group>
+      ))}
     </group>
   );
 }
@@ -279,6 +309,10 @@ export default function DemandStage3D({
 }: DemandStage3DProps) {
   const [hoveredObj, setHoveredObj] = useState<'promo' | 'sla' | null>(null);
 
+  const concrete = useMemo(() => getConcreteTextures(4, 3), []);
+  const asphalt = useMemo(() => getAsphaltTextures(3, 1), []);
+  const hazardTex = useMemo(() => getHazardStripeTexture(8), []);
+
   useEffect(() => {
     document.body.style.cursor = hoveredObj && !isLocked ? 'pointer' : 'auto';
     return () => {
@@ -286,7 +320,6 @@ export default function DemandStage3D({
     };
   }, [hoveredObj, isLocked]);
 
-  // 1 physical pallet = 150 boxes (capped cleanly at 18 floor pallets so yard stays crisp)
   const unitsPerPallet = 150;
   const regPallets = Math.min(10, Math.round(Math.min(expectedDemand, regularCapacity) / unitsPerPallet));
   const otDemand = Math.max(0, Math.min(expectedDemand, plantCapacity) - regularCapacity);
@@ -296,14 +329,16 @@ export default function DemandStage3D({
   const noisePallets = Math.min(2, Math.max(1, Math.round((expectedDemand * variability) / unitsPerPallet)));
 
   const fulfilledPallets = useMemo(() => {
-    const list: { pos: [number, number, number]; color: string }[] = [];
+    const list: { pos: [number, number, number]; band: string; tint: string }[] = [];
     const total = regPallets + otPallets;
     for (let i = 0; i < total; i++) {
       const col = i % 5;
       const row = Math.floor(i / 5);
+      const isReg = i < regPallets;
       list.push({
-        pos: [-1.45 + col * 0.56, 0.02, -0.35 + row * 0.58],
-        color: i < regPallets ? '#1F7A6B' : '#B86B11',
+        pos: [-1.48 + col * 0.56, 0.015, -0.35 + row * 0.58],
+        band: isReg ? '#1F7A6B' : '#D97706',
+        tint: isReg ? '#FFFFFF' : '#FFE8C4',
       });
     }
     return list;
@@ -314,7 +349,7 @@ export default function DemandStage3D({
     for (let i = 0; i < spilloverPallets; i++) {
       const col = i % 3;
       const row = Math.floor(i / 3);
-      list.push([-1.25 + col * 0.56, 0.02, 1.32 + row * 0.52]);
+      list.push([-1.25 + col * 0.56, 0.015, 1.32 + row * 0.52]);
     }
     return list;
   }, [spilloverPallets]);
@@ -323,82 +358,135 @@ export default function DemandStage3D({
 
   return (
     <div className="relative w-full h-full">
-      <Canvas camera={{ position: [0.3, 4.4, 6.8], fov: 37 }} dpr={[1, 1.75]}>
-        <ambientLight intensity={0.85} />
-        <directionalLight position={[5, 8, 5]} intensity={1.08} />
-        <directionalLight position={[-5, 4, -4]} intensity={0.35} color="#FFF3DC" />
+      <Canvas
+        shadows
+        camera={{ position: [0.35, 4.4, 6.8], fov: 37 }}
+        dpr={[1, 2]}
+        gl={STUDIO_GL_CONFIG}
+      >
+        <StudioRig bg="#ECE6DA" contactY={0.012} contactScale={12} />
 
-        {/* Concrete shipping dock apron */}
-        <RoundedBox args={[8.0, 0.22, 4.4]} radius={0.08} position={[0.1, -0.11, 0.2]}>
-          <meshStandardMaterial color="#E6DFD1" roughness={0.88} />
+        {/* Poured Industrial Concrete Dock Apron */}
+        <RoundedBox args={[8.4, 0.24, 4.6]} radius={0.08} position={[0.1, -0.12, 0.2]} receiveShadow>
+          <meshStandardMaterial
+            map={concrete.map}
+            bumpMap={concrete.bumpMap}
+            bumpScale={0.016}
+            roughness={0.86}
+          />
         </RoundedBox>
-        {/* Main Fulfillable Loading Floor */}
-        <mesh position={[-0.35, 0.01, 0.05]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[3.4, 1.9]} />
-          <meshStandardMaterial color="#DDD6C7" roughness={0.92} />
-        </mesh>
 
-        {/* Capacity Hazard Line (separates fulfillable bay from red stockout spillover zone) */}
-        <mesh position={[-0.35, 0.02, 1.02]}>
-          <boxGeometry args={[3.4, 0.02, 0.07]} />
+        {/* Asphalt Truck Delivery Lane on Back-Right */}
+        <mesh position={[2.65, 0.012, -1.05]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <planeGeometry args={[2.8, 1.35]} />
           <meshStandardMaterial
-            color={spilloverUnits > 0 ? '#C23B32' : '#B86B11'}
-            emissive={spilloverUnits > 0 ? '#C23B32' : '#000000'}
-            emissiveIntensity={spilloverUnits > 0 ? 0.4 : 0}
+            map={asphalt.map}
+            bumpMap={asphalt.bumpMap}
+            bumpScale={0.018}
+            roughness={0.92}
           />
         </mesh>
 
-        {/* Spillover Stockout Zone Pad */}
-        <mesh position={[-0.35, 0.01, 1.56]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[3.4, 0.96]} />
+        {/* Painted Diagonal Industrial Safety Hazard Tape separating Capacity vs Stockout */}
+        <mesh position={[-0.35, 0.018, 1.02]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <planeGeometry args={[3.45, 0.16]} />
+          <meshStandardMaterial map={hazardTex} roughness={0.65} />
+        </mesh>
+
+        {/* Spillover Stockout Zone Concrete Pad */}
+        <mesh position={[-0.35, 0.012, 1.58]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <planeGeometry args={[3.45, 0.96]} />
           <meshStandardMaterial
-            color={spilloverUnits > 0 ? '#F4D4D0' : '#EBE5D9'}
-            roughness={0.95}
+            color={spilloverUnits > 0 ? '#E8B8B3' : '#DCD5C8'}
+            roughness={0.92}
           />
         </mesh>
 
-        {/* Fulfillable Regular (Green) & Overtime (Amber) Pallets */}
+        {/* Textured Euro-Pallets with Drop-In Spring Physics (Regular Green / Overtime Amber) */}
         {fulfilledPallets.map((p, idx) => (
-          <PalletStack key={`ok-${idx}`} position={p.pos} color={p.color} />
+          <EuroPalletStack
+            key={`ok-${idx}`}
+            position={p.pos}
+            tint={p.tint}
+            accentBand={p.band}
+            paused={paused}
+          />
         ))}
 
-        {/* ±Volatility Ghost Uncertainty Pallets */}
+        {/* Translucent Floating ±Noise Ghost Uncertainty Pallets */}
         {Array.from({ length: noisePallets }).map((_, i) => (
-          <PalletStack
+          <EuroPalletStack
             key={`ghost-${i}`}
-            position={[1.32, 0.02, -0.25 + i * 0.58]}
-            color="#265C9B"
+            position={[1.34, 0.015, -0.25 + i * 0.58]}
+            tint="#93C5FD"
             ghost
             paused={paused}
           />
         ))}
 
-        {/* Red Spillover Unfulfillable Pallets (Stockout Warning!) */}
+        {/* Red Tilted Spillover Stockout Pallets + Warning Sparks! */}
         {unfulfilledPallets.map((pos, idx) => (
-          <PalletStack key={`spill-${idx}`} position={pos} color="#C23B32" />
+          <EuroPalletStack
+            key={`spill-${idx}`}
+            position={pos}
+            tint="#FCA5A5"
+            accentBand="#C23B32"
+            tilted
+            paused={paused}
+          />
         ))}
 
         {spilloverUnits > 0 && (
-          <Html position={[-0.35, 0.65, 1.58]} center style={{ pointerEvents: 'none' }}>
-            <div className="px-2 py-0.5 rounded bg-[#C23B32] text-white text-[9px] font-mono font-bold whitespace-nowrap shadow">
-              +{spilloverUnits.toLocaleString()}u OVER PLANT CAP (STOCKOUT RISK)
-            </div>
-          </Html>
+          <>
+            <BallisticSparks
+              origin={[-0.35, 0.35, 1.38]}
+              color="#EF4444"
+              count={10}
+              cycleSeconds={1.5}
+              spreadVel={0.9}
+              upVel={1.4}
+              floorY={0.03}
+              size={0.032}
+              paused={paused}
+            />
+            <Html position={[-0.35, 0.72, 1.58]} center style={{ pointerEvents: 'none' }}>
+              <div className="px-2 py-0.5 rounded bg-[#C23B32] text-white text-[9px] font-mono font-bold whitespace-nowrap shadow">
+                +{spilloverUnits.toLocaleString()}u OVER PLANT CAP (STOCKOUT RISK)
+              </div>
+            </Html>
+          </>
         )}
 
-        {/* Clickable 3D Marketing Billboard */}
+        {/* Clickable Illuminated 3D Highway Billboard with Volumetric Light Cones */}
         <PromoBillboard3D
           promoTier={promoTier}
           hovered={hoveredObj === 'promo'}
+          paused={paused}
           onHover={(v) => setHoveredObj(v ? 'promo' : null)}
           onClick={onCyclePromo}
           isLocked={isLocked}
         />
 
-        {/* Parked Customer Semi at Loading Gate */}
-        <ParkedDeliveryBayTruck fillRatio={plantCapacity > 0 ? expectedDemand / plantCapacity : 1} />
+        {/* Animated Dock Loader Conveyor feeding Parked Semi-Truck */}
+        <DockLoaderConveyor paused={paused} />
 
-        {/* Clickable 3D B2B SLA Contract Seal Kiosk */}
+        {/* Parked Detailed Customer Semi-Truck + Exhaust Plume */}
+        <group position={[2.68, 0.015, -1.05]} rotation={[0, Math.PI / 2, 0]}>
+          <RealisticVehicle type="semi" color="#1F7A6B" scale={1.08} paused={paused} />
+          <ParticlePlume
+            origin={[0.2, 0.85, 0.65]}
+            color="#E5E0D6"
+            count={8}
+            speed={0.5}
+            spread={0.18}
+            rise={0.65}
+            size={0.055}
+            opacity={0.35}
+            paused={paused}
+          />
+        </group>
+
+        {/* Clickable Rotating Metallic SLA Contract Seal Kiosk */}
         <SlaContractKiosk3D
           slaTier={slaTier}
           slaAtRisk={slaAtRisk}

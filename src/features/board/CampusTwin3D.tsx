@@ -1,63 +1,64 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Html, OrbitControls, RoundedBox } from '@react-three/drei';
 import type * as THREE from 'three';
 import { ROLE_META, type PublicGameState, type RoleDraftSignal, type RoleId } from '../../engine';
+import {
+  EuroPalletStack,
+  ParticlePlume,
+  RealisticVehicle,
+  STUDIO_GL_CONFIG,
+  SpringLiftGroup,
+  StudioRig,
+  TexturedCarton,
+} from '../../components/three/SceneKit';
+import {
+  getAsphaltTextures,
+  getConcreteTextures,
+  getMetalPanelTextures,
+} from '../../components/three/textures';
 
 export interface CampusTwin3DProps {
   gameState: PublicGameState;
   submissions: Record<RoleId, boolean>;
   drafts: Partial<Record<RoleId, RoleDraftSignal>>;
-  allowedRole: RoleId | null; // null in solo (all clickable)
+  allowedRole: RoleId | null;
   paused: boolean;
   onSelectRole: (role: RoleId) => void;
 }
 
-function FlowParticles({ paused }: { paused: boolean }) {
-  const rawRef = useRef<THREE.Mesh>(null);
-  const fgRef = useRef<THREE.Mesh>(null);
+function CampusLiveTraffic({ paused }: { paused: boolean }) {
+  const rawCartonRef = useRef<THREE.Group>(null);
+  const fgCartonRef = useRef<THREE.Group>(null);
   const truckRef = useRef<THREE.Group>(null);
 
   useFrame(({ clock }) => {
     if (paused) return;
     const t = clock.getElapsedTime();
-    // Warehouse (-3.2) -> Factory (-1.0)
-    if (rawRef.current) {
-      const p = (t * 0.45) % 1;
-      rawRef.current.position.x = -2.45 + p * 1.15;
+    if (rawCartonRef.current) {
+      const p = (t * 0.42) % 1;
+      rawCartonRef.current.position.x = -2.42 + p * 1.15;
     }
-    // Factory (-1.0) -> Fleet Yard (1.25)
-    if (fgRef.current) {
-      const p = (t * 0.45 + 0.35) % 1;
-      fgRef.current.position.x = -0.1 + p * 1.1;
+    if (fgCartonRef.current) {
+      const p = (t * 0.42 + 0.35) % 1;
+      fgCartonRef.current.position.x = -0.15 + p * 1.15;
     }
-    // Fleet Yard (1.25) -> Market Hub (3.35)
     if (truckRef.current) {
-      const p = (t * 0.32) % 1;
-      truckRef.current.position.x = 1.85 + p * 1.15;
+      const p = (t * 0.28) % 1;
+      truckRef.current.position.x = 1.68 + p * 1.38;
     }
   });
 
   return (
     <>
-      {/* Raw carton sliding into factory */}
-      <mesh ref={rawRef} position={[-1.9, 0.28, 0.25]}>
-        <boxGeometry args={[0.22, 0.2, 0.22]} />
-        <meshStandardMaterial color="#C68537" roughness={0.6} />
-      </mesh>
-      {/* Finished pallet sliding to fleet dock */}
-      <mesh ref={fgRef} position={[0.45, 0.28, 0.25]}>
-        <boxGeometry args={[0.24, 0.22, 0.24]} />
-        <meshStandardMaterial color="#1E7E4E" roughness={0.55} />
-      </mesh>
-      {/* Miniature delivery van heading to market */}
-      <group ref={truckRef} position={[2.3, 0.16, 0.45]}>
-        <RoundedBox args={[0.42, 0.2, 0.2]} radius={0.03}>
-          <meshStandardMaterial color="#C84B24" roughness={0.45} />
-        </RoundedBox>
-        <RoundedBox args={[0.15, 0.16, 0.19]} radius={0.02} position={[0.26, -0.02, 0]}>
-          <meshStandardMaterial color="#FDFBF7" roughness={0.5} />
-        </RoundedBox>
+      <group ref={rawCartonRef} position={[-1.9, 0.26, 0.26]}>
+        <TexturedCarton size={[0.24, 0.2, 0.22]} />
+      </group>
+      <group ref={fgCartonRef} position={[0.45, 0.26, 0.26]}>
+        <TexturedCarton size={[0.25, 0.22, 0.24]} tint="#DCFCE7" />
+      </group>
+      <group ref={truckRef} position={[2.25, 0.02, 0.56]} rotation={[0, Math.PI / 2, 0]}>
+        <RealisticVehicle type="big" color="#C84B24" scale={0.46} moving paused={paused} />
       </group>
     </>
   );
@@ -73,11 +74,24 @@ export default function CampusTwin3D({
 }: CampusTwin3DProps) {
   const [hovered, setHovered] = useState<RoleId | null>(null);
 
+  useEffect(() => {
+    document.body.style.cursor = hovered ? 'pointer' : 'auto';
+    return () => {
+      document.body.style.cursor = 'auto';
+    };
+  }, [hovered]);
+
+  const concrete = useMemo(() => getConcreteTextures(5, 2), []);
+  const asphalt = useMemo(() => getAsphaltTextures(5, 1), []);
+  const whMetal = useMemo(() => getMetalPanelTextures('#245994', 2, 1), []);
+  const whAlertMetal = useMemo(() => getMetalPanelTextures('#B9322A', 2, 1), []);
+  const plantMetal = useMemo(() => getMetalPanelTextures('#B56710', 2, 1), []);
+  const fleetMetal = useMemo(() => getMetalPanelTextures('#C44821', 2, 1), []);
+
   const rawTotal = gameState.inventory.boxes + gameState.inventory.labels;
   const whOverflow = rawTotal > gameState.purchasing.warehouseCapacity;
   const activeDemand = Object.values(gameState.activeDemands).reduce((s, v) => s + v, 0);
   const fgShort = gameState.inventory.finishedProducts < activeDemand;
-
   const canClick = (role: RoleId) => allowedRole === null || allowedRole === role;
 
   const buildingPrompt: Record<RoleId, string> = {
@@ -89,26 +103,46 @@ export default function CampusTwin3D({
 
   return (
     <div className="relative w-full h-full">
-      <Canvas camera={{ position: [0, 4.7, 7.6], fov: 35 }} dpr={[1, 1.75]}>
-        <ambientLight intensity={0.84} />
-        <directionalLight position={[6, 9, 5]} intensity={1.1} />
-        <directionalLight position={[-5, 4, -4]} intensity={0.35} color="#FFF2D6" />
+      <Canvas
+        shadows
+        camera={{ position: [0, 4.6, 7.6], fov: 35 }}
+        dpr={[1, 2]}
+        gl={STUDIO_GL_CONFIG}
+      >
+        <StudioRig bg="#ECE6DA" contactY={0.012} contactScale={13} />
 
-        {/* Campus industrial ground plate */}
-        <RoundedBox args={[9.8, 0.24, 3.8]} radius={0.1} position={[0, -0.12, 0]}>
-          <meshStandardMaterial color="#E6DFD1" roughness={0.9} />
+        {/* Poured Concrete Industrial Campus Plate */}
+        <RoundedBox args={[10.0, 0.26, 4.0]} radius={0.08} position={[0, -0.13, 0]} receiveShadow>
+          <meshStandardMaterial
+            map={concrete.map}
+            bumpMap={concrete.bumpMap}
+            bumpScale={0.015}
+            roughness={0.86}
+          />
         </RoundedBox>
-        <gridHelper args={[9.4, 18, '#C8C0B0', '#DDD7CA']} position={[0, 0.01, 0]} />
 
-        {/* Connecting conveyor & highway road strip */}
-        <mesh position={[0, 0.02, 0.35]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[8.4, 0.52]} />
-          <meshStandardMaterial color="#3B3832" roughness={0.95} />
+        {/* Gritty Asphalt Freight Road Strip */}
+        <mesh position={[0, 0.014, 0.56]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <planeGeometry args={[9.0, 0.72]} />
+          <meshStandardMaterial
+            map={asphalt.map}
+            bumpMap={asphalt.bumpMap}
+            bumpScale={0.018}
+            roughness={0.92}
+          />
         </mesh>
 
-        {/* 1. PURCHASING — Raw Material Warehouse */}
-        <group
-          position={[-3.3, hovered === 'purchasing' ? 0.08 : 0, -0.35]}
+        {/* Conveyor transfer track between Warehouse -> Factory -> Fleet */}
+        <RoundedBox args={[4.4, 0.12, 0.34]} radius={0.02} position={[-0.75, 0.08, 0.26]} receiveShadow>
+          <meshStandardMaterial color="#2C2A26" metalness={0.55} roughness={0.45} />
+        </RoundedBox>
+
+        {/* 1. PURCHASING — Corrugated Raw Material Warehouse (with spring lift physics!) */}
+        <SpringLiftGroup
+          position={[-3.35, 0, -0.45]}
+          targetY={hovered === 'purchasing' ? 0.1 : 0}
+          targetScale={hovered === 'purchasing' ? 1.03 : 1}
+          paused={paused}
           onPointerOver={(e) => {
             e.stopPropagation();
             setHovered('purchasing');
@@ -119,32 +153,49 @@ export default function CampusTwin3D({
             if (canClick('purchasing')) onSelectRole('purchasing');
           }}
         >
-          <RoundedBox args={[1.65, 0.95, 1.45]} radius={0.06} position={[0, 0.475, 0]}>
+          <RoundedBox args={[1.68, 0.96, 1.42]} radius={0.04} position={[0, 0.48, 0]} castShadow receiveShadow>
             <meshStandardMaterial
-              color={whOverflow ? '#C23B32' : '#265C9B'}
-              emissive={hovered === 'purchasing' ? '#265C9B' : '#000000'}
-              emissiveIntensity={hovered === 'purchasing' ? 0.28 : 0}
-              roughness={0.5}
+              map={whOverflow ? whAlertMetal.map : whMetal.map}
+              bumpMap={whOverflow ? whAlertMetal.bumpMap : whMetal.bumpMap}
+              bumpScale={0.018}
+              metalness={0.32}
+              roughness={0.46}
+              emissive={hovered === 'purchasing' ? '#265C9B' : whOverflow ? '#C23B32' : '#000000'}
+              emissiveIntensity={hovered === 'purchasing' ? 0.22 : whOverflow ? 0.15 : 0}
             />
           </RoundedBox>
-          {/* Roof vents & stacked stock preview */}
-          <RoundedBox args={[1.35, 0.14, 1.15]} radius={0.03} position={[0, 1.0, 0]}>
-            <meshStandardMaterial color="#1C1B18" roughness={0.6} />
+          {/* Roof steel parapet & HVAC units */}
+          <RoundedBox args={[1.74, 0.08, 1.48]} radius={0.02} position={[0, 0.98, 0]} castShadow>
+            <meshStandardMaterial color="#252420" metalness={0.45} roughness={0.5} />
           </RoundedBox>
-          <RoundedBox args={[0.32, 0.28, 0.32]} radius={0.03} position={[-0.45, 0.16, 0.95]}>
-            <meshStandardMaterial color="#C68537" roughness={0.65} />
-          </RoundedBox>
-          <Html position={[0, 1.38, 0]} center style={{ pointerEvents: 'none' }}>
-            <div className="px-2 py-0.5 rounded-md bg-[#1C1B18]/90 text-[#FDFBF7] text-[10px] font-mono whitespace-nowrap shadow flex items-center gap-1">
+          {[-0.35, 0.35].map((vx) => (
+            <RoundedBox key={vx} args={[0.32, 0.14, 0.32]} radius={0.02} position={[vx, 1.08, -0.15]} castShadow>
+              <meshStandardMaterial color="#B5BCC2" metalness={0.6} roughness={0.35} />
+            </RoundedBox>
+          ))}
+          {/* Metallic Roll-Up Bay Doors */}
+          {[-0.4, 0.35].map((dx) => (
+            <mesh key={dx} position={[dx, 0.32, 0.72]}>
+              <boxGeometry args={[0.42, 0.5, 0.03]} />
+              <meshStandardMaterial color="#DCD6CA" metalness={0.55} roughness={0.38} />
+            </mesh>
+          ))}
+          <EuroPalletStack position={[-0.45, 0, 1.05]} accentBand="#265C9B" paused={paused} />
+
+          <Html position={[0, 1.44, 0]} center style={{ pointerEvents: 'none' }}>
+            <div className="px-2 py-0.5 rounded-md bg-[#1C1B18]/92 text-[#FDFBF7] text-[10px] font-mono whitespace-nowrap shadow flex items-center gap-1">
               <span className="w-2 h-2 rounded-full" style={{ backgroundColor: ROLE_META.purchasing.accent }} />
               <span>Warehouse{submissions.purchasing ? ' ✓' : ''}</span>
             </div>
           </Html>
-        </group>
+        </SpringLiftGroup>
 
-        {/* 2. PRODUCTION — Packaging Plant */}
-        <group
-          position={[-1.05, hovered === 'production' ? 0.08 : 0, -0.35]}
+        {/* 2. PRODUCTION — Corrugated Packaging Plant with Skylights & Rising Steam Plume */}
+        <SpringLiftGroup
+          position={[-1.08, 0, -0.45]}
+          targetY={hovered === 'production' ? 0.1 : 0}
+          targetScale={hovered === 'production' ? 1.03 : 1}
+          paused={paused}
           onPointerOver={(e) => {
             e.stopPropagation();
             setHovered('production');
@@ -155,31 +206,66 @@ export default function CampusTwin3D({
             if (canClick('production')) onSelectRole('production');
           }}
         >
-          <RoundedBox args={[1.75, 1.1, 1.5]} radius={0.06} position={[0, 0.55, 0]}>
+          <RoundedBox args={[1.78, 1.08, 1.46]} radius={0.04} position={[0, 0.54, 0]} castShadow receiveShadow>
             <meshStandardMaterial
-              color="#B86B11"
+              map={plantMetal.map}
+              bumpMap={plantMetal.bumpMap}
+              bumpScale={0.02}
+              metalness={0.28}
+              roughness={0.48}
               emissive={hovered === 'production' ? '#B86B11' : '#000000'}
-              emissiveIntensity={hovered === 'production' ? 0.28 : 0}
-              roughness={0.5}
+              emissiveIntensity={hovered === 'production' ? 0.22 : 0}
             />
           </RoundedBox>
-          {/* Sawtooth skylights */}
-          {[-0.42, 0.42].map((x, idx) => (
-            <RoundedBox key={idx} args={[0.55, 0.26, 1.25]} radius={0.03} position={[x, 1.2, 0]}>
-              <meshStandardMaterial color="#F4F1EA" roughness={0.4} />
-            </RoundedBox>
+          {/* Sawtooth glass skylights */}
+          {[-0.42, 0.1, 0.58].map((sx, idx) => (
+            <group key={idx} position={[sx, 1.2, 0]}>
+              <mesh castShadow rotation={[0, 0, 0.24]}>
+                <boxGeometry args={[0.42, 0.24, 1.28]} />
+                <meshStandardMaterial color="#34322E" metalness={0.45} roughness={0.45} />
+              </mesh>
+              <mesh position={[0.16, 0.02, 0]}>
+                <boxGeometry args={[0.04, 0.18, 1.22]} />
+                <meshStandardMaterial
+                  color="#FFF4D6"
+                  emissive="#FFE1A3"
+                  emissiveIntensity={0.45}
+                  metalness={0.4}
+                  roughness={0.12}
+                />
+              </mesh>
+            </group>
           ))}
-          <Html position={[0, 1.56, 0]} center style={{ pointerEvents: 'none' }}>
-            <div className="px-2 py-0.5 rounded-md bg-[#1C1B18]/90 text-[#FDFBF7] text-[10px] font-mono whitespace-nowrap shadow flex items-center gap-1">
+          {/* Factory vent chimney + rising steam plume */}
+          <mesh position={[-0.65, 1.42, -0.45]} castShadow>
+            <cylinderGeometry args={[0.08, 0.1, 0.72, 12]} />
+            <meshStandardMaterial color="#46433D" metalness={0.68} roughness={0.35} />
+          </mesh>
+          <ParticlePlume
+            origin={[-0.65, 1.82, -0.45]}
+            color="#F7F4EC"
+            count={12}
+            speed={0.55}
+            spread={0.26}
+            rise={0.95}
+            size={0.075}
+            opacity={0.48}
+            paused={paused}
+          />
+          <Html position={[0, 1.62, 0]} center style={{ pointerEvents: 'none' }}>
+            <div className="px-2 py-0.5 rounded-md bg-[#1C1B18]/92 text-[#FDFBF7] text-[10px] font-mono whitespace-nowrap shadow flex items-center gap-1">
               <span className="w-2 h-2 rounded-full" style={{ backgroundColor: ROLE_META.production.accent }} />
               <span>Factory{submissions.production ? ' ✓' : ''}</span>
             </div>
           </Html>
-        </group>
+        </SpringLiftGroup>
 
-        {/* 3. LOGISTICS — Fleet Dispatch Yard */}
-        <group
-          position={[1.25, hovered === 'logistics' ? 0.08 : 0, -0.35]}
+        {/* 3. LOGISTICS — Open-Canopy Fleet Dispatch Yard + Parked Detailed Trucks */}
+        <SpringLiftGroup
+          position={[1.22, 0, -0.45]}
+          targetY={hovered === 'logistics' ? 0.1 : 0}
+          targetScale={hovered === 'logistics' ? 1.03 : 1}
+          paused={paused}
           onPointerOver={(e) => {
             e.stopPropagation();
             setHovered('logistics');
@@ -190,36 +276,55 @@ export default function CampusTwin3D({
             if (canClick('logistics')) onSelectRole('logistics');
           }}
         >
-          <RoundedBox args={[1.55, 0.72, 1.4]} radius={0.06} position={[0, 0.36, 0]}>
+          {/* Canopy steel roof */}
+          <RoundedBox args={[1.65, 0.14, 1.38]} radius={0.03} position={[0, 0.78, 0]} castShadow receiveShadow>
             <meshStandardMaterial
-              color={fgShort ? '#C23B32' : '#C84B24'}
+              map={fgShort ? whAlertMetal.map : fleetMetal.map}
+              bumpMap={fgShort ? whAlertMetal.bumpMap : fleetMetal.bumpMap}
+              bumpScale={0.015}
+              metalness={0.35}
+              roughness={0.42}
               emissive={hovered === 'logistics' ? '#C84B24' : '#000000'}
-              emissiveIntensity={hovered === 'logistics' ? 0.28 : 0}
-              roughness={0.5}
+              emissiveIntensity={hovered === 'logistics' ? 0.25 : 0}
             />
           </RoundedBox>
-          {/* Parked fleet vehicles */}
-          {gameState.logistics.ownedFleet.slice(0, 3).map((t, idx) => (
-            <RoundedBox
-              key={t.id}
-              args={[0.45, 0.24, 0.24]}
-              radius={0.03}
-              position={[-0.45 + idx * 0.45, 0.14, 0.96]}
-            >
-              <meshStandardMaterial color="#FDFBF7" roughness={0.5} />
-            </RoundedBox>
+          {/* Steel canopy pillars */}
+          {[
+            [-0.72, -0.58],
+            [0.72, -0.58],
+            [-0.72, 0.58],
+            [0.72, 0.58],
+          ].map(([px, pz], idx) => (
+            <mesh key={idx} position={[px, 0.39, pz]} castShadow>
+              <cylinderGeometry args={[0.045, 0.05, 0.78, 10]} />
+              <meshStandardMaterial color="#2C2A26" metalness={0.65} roughness={0.38} />
+            </mesh>
           ))}
-          <Html position={[0, 1.15, 0]} center style={{ pointerEvents: 'none' }}>
-            <div className="px-2 py-0.5 rounded-md bg-[#1C1B18]/90 text-[#FDFBF7] text-[10px] font-mono whitespace-nowrap shadow flex items-center gap-1">
+          {/* Parked realistic trucks inside dispatch canopy */}
+          {gameState.logistics.ownedFleet.slice(0, 3).map((t, idx) => (
+            <group key={t.id} position={[-0.48 + idx * 0.48, 0.02, 0.1]}>
+              <RealisticVehicle
+                type={t.type}
+                color={idx === 0 ? '#C84B24' : idx === 1 ? '#265C9B' : '#1F7A6B'}
+                scale={0.42}
+                paused={paused}
+              />
+            </group>
+          ))}
+          <Html position={[0, 1.18, 0]} center style={{ pointerEvents: 'none' }}>
+            <div className="px-2 py-0.5 rounded-md bg-[#1C1B18]/92 text-[#FDFBF7] text-[10px] font-mono whitespace-nowrap shadow flex items-center gap-1">
               <span className="w-2 h-2 rounded-full" style={{ backgroundColor: ROLE_META.logistics.accent }} />
               <span>Fleet Yard{submissions.logistics ? ' ✓' : ''}</span>
             </div>
           </Html>
-        </group>
+        </SpringLiftGroup>
 
-        {/* 4. SALES — Anatolian Market Hub */}
-        <group
-          position={[3.45, hovered === 'sales' ? 0.08 : 0, -0.35]}
+        {/* 4. SALES — Glass & Teal Anatolian Market Hub */}
+        <SpringLiftGroup
+          position={[3.45, 0, -0.45]}
+          targetY={hovered === 'sales' ? 0.1 : 0}
+          targetScale={hovered === 'sales' ? 1.03 : 1}
+          paused={paused}
           onPointerOver={(e) => {
             e.stopPropagation();
             setHovered('sales');
@@ -230,29 +335,47 @@ export default function CampusTwin3D({
             if (canClick('sales')) onSelectRole('sales');
           }}
         >
-          <RoundedBox args={[0.5, 0.78, 0.5]} radius={0.04} position={[-0.36, 0.39, 0.1]}>
-            <meshStandardMaterial color="#1F7A6B" roughness={0.45} />
-          </RoundedBox>
-          <RoundedBox args={[0.55, 1.22, 0.55]} radius={0.04} position={[0.16, 0.61, -0.15]}>
-            <meshStandardMaterial
-              color="#1F7A6B"
-              emissive={hovered === 'sales' ? '#1F7A6B' : '#000000'}
-              emissiveIntensity={hovered === 'sales' ? 0.32 : 0}
-              roughness={0.45}
-            />
-          </RoundedBox>
-          <RoundedBox args={[0.42, 0.62, 0.42]} radius={0.04} position={[0.38, 0.31, 0.42]}>
-            <meshStandardMaterial color="#2C9C89" roughness={0.45} />
-          </RoundedBox>
-          <Html position={[0.05, 1.5, 0]} center style={{ pointerEvents: 'none' }}>
-            <div className="px-2 py-0.5 rounded-md bg-[#1C1B18]/90 text-[#FDFBF7] text-[10px] font-mono whitespace-nowrap shadow flex items-center gap-1">
+          {[
+            { pos: [-0.36, 0.14], h: 0.86, w: 0.48, c: '#1E7E6C' },
+            { pos: [0.16, -0.14], h: 1.32, w: 0.56, c: '#186658' },
+            { pos: [0.4, 0.36], h: 0.68, w: 0.42, c: '#299683' },
+          ].map((b, idx) => (
+            <group key={idx} position={[b.pos[0], 0, b.pos[1]]}>
+              <RoundedBox args={[b.w, b.h, b.w]} radius={0.03} position={[0, b.h / 2, 0]} castShadow receiveShadow>
+                <meshStandardMaterial
+                  color={b.c}
+                  metalness={0.45}
+                  roughness={0.22}
+                  emissive={hovered === 'sales' ? '#1F7A6B' : '#000000'}
+                  emissiveIntensity={hovered === 'sales' ? 0.26 : 0}
+                />
+              </RoundedBox>
+              {[0.3, 0.62, 0.96].map(
+                (wy) =>
+                  wy < b.h - 0.14 && (
+                    <mesh key={wy} position={[0, wy, 0]}>
+                      <boxGeometry args={[b.w + 0.015, 0.06, b.w + 0.015]} />
+                      <meshStandardMaterial
+                        color="#FFF5D6"
+                        emissive="#FFE4A8"
+                        emissiveIntensity={0.45}
+                        metalness={0.6}
+                        roughness={0.12}
+                      />
+                    </mesh>
+                  )
+              )}
+            </group>
+          ))}
+          <Html position={[0.05, 1.62, 0]} center style={{ pointerEvents: 'none' }}>
+            <div className="px-2 py-0.5 rounded-md bg-[#1C1B18]/92 text-[#FDFBF7] text-[10px] font-mono whitespace-nowrap shadow flex items-center gap-1">
               <span className="w-2 h-2 rounded-full" style={{ backgroundColor: ROLE_META.sales.accent }} />
               <span>Market Hub{submissions.sales ? ' ✓' : ''}</span>
             </div>
           </Html>
-        </group>
+        </SpringLiftGroup>
 
-        <FlowParticles paused={paused} />
+        <CampusLiveTraffic paused={paused} />
 
         <OrbitControls
           enablePan={false}
@@ -264,7 +387,7 @@ export default function CampusTwin3D({
       </Canvas>
 
       <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
-        <div className="px-3 py-1.5 rounded-lg bg-[#1C1B18]/88 text-[#FDFBF7] text-[11px] font-mono">
+        <div className="px-3 py-1.5 rounded-lg bg-[#1C1B18]/88 text-[#FDFBF7] text-[11px] font-mono backdrop-blur-sm">
           {hovered
             ? buildingPrompt[hovered]
             : 'Click any facility in 3D (Warehouse, Factory, Fleet Yard, or Market Hub) to jump straight into its desk'}

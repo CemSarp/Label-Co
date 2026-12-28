@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Html, Line, OrbitControls, RoundedBox } from '@react-three/drei';
+import { Html, OrbitControls, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { Pause, Play, RotateCcw } from 'lucide-react';
 import {
@@ -10,10 +10,21 @@ import {
   type EvaluatedTruckRoute,
   type TruckTypeId,
 } from '../../engine';
+import {
+  BallisticSparks,
+  ParticlePlume,
+  RealisticVehicle,
+  STUDIO_GL_CONFIG,
+  SpringLiftGroup,
+  StudioRig,
+} from '../../components/three/SceneKit';
+import {
+  getAnatoliaTerrainTextures,
+  getWaterTextures,
+} from '../../components/three/textures';
 import { TRUCK_PALETTE } from './palette';
 
 function mapTo3D(x: number, y: number): [number, number] {
-  // Maps 0..100 Turkey coordinate grid to [-4.75..4.75, -2.4..2.4]
   return [(x - 50) * 0.095, (y - 50) * 0.048];
 }
 
@@ -45,65 +56,110 @@ const TURKEY_COAST_POINTS: [number, number][] = [
   [5, 24],
 ];
 
+/** Animated Shimmering Mediterranean / Aegean / Black Sea Plane */
+function AnimatedSeaSurface({ paused }: { paused: boolean }) {
+  const water = useMemo(() => getWaterTextures(), []);
+
+  useFrame((_, rawDelta) => {
+    if (paused) return;
+    const dt = Math.min(rawDelta, 0.05);
+    water.map.offset.x = (water.map.offset.x + dt * 0.025) % 1;
+    water.map.offset.y = (water.map.offset.y + dt * 0.015) % 1;
+    water.bumpMap.offset.x = (water.bumpMap.offset.x - dt * 0.02) % 1;
+    water.bumpMap.offset.y = (water.bumpMap.offset.y + dt * 0.018) % 1;
+  });
+
+  return (
+    <mesh position={[0, -0.22, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <planeGeometry args={[48, 34]} />
+      <meshStandardMaterial
+        map={water.map}
+        bumpMap={water.bumpMap}
+        bumpScale={0.04}
+        metalness={0.28}
+        roughness={0.34}
+      />
+    </mesh>
+  );
+}
+
+/** Sculpted Topographic 3D Turkey Landmass with normalized terrain UVs & mountain relief peaks */
 function SculptedTurkeyLandmass() {
-  const { landGeo, plateauGeo } = useMemo(() => {
+  const terrain = useMemo(() => getAnatoliaTerrainTextures(), []);
+
+  const landGeo = useMemo(() => {
     const shape = new THREE.Shape();
     TURKEY_COAST_POINTS.forEach(([x, y], idx) => {
       const [wx, wz] = mapTo3D(x, y);
-      // Rotating plane by -PI/2 around X maps shape (sx, sy) -> 3D (sx, 0, -sy)
       if (idx === 0) shape.moveTo(wx, -wz);
       else shape.lineTo(wx, -wz);
     });
     shape.closePath();
 
-    const land = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.22,
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.24,
       bevelEnabled: true,
-      bevelThickness: 0.04,
-      bevelSize: 0.045,
-      bevelSegments: 2,
+      bevelThickness: 0.05,
+      bevelSize: 0.05,
+      bevelSegments: 3,
     });
-    land.rotateX(-Math.PI / 2);
+    geo.rotateX(-Math.PI / 2);
 
-    // Subtle elevated Central/Eastern Anatolian plateau relief
-    const plateauShape = new THREE.Shape();
-    const plateauPts: [number, number][] = [
-      [34, 24],
-      [68, 22],
-      [90, 25],
-      [94, 52],
-      [88, 70],
-      [64, 68],
-      [42, 66],
-      [30, 50],
-    ];
-    plateauPts.forEach(([x, y], idx) => {
-      const [wx, wz] = mapTo3D(x, y);
-      if (idx === 0) plateauShape.moveTo(wx, -wz);
-      else plateauShape.lineTo(wx, -wz);
-    });
-    plateauShape.closePath();
-
-    const plateau = new THREE.ExtrudeGeometry(plateauShape, {
-      depth: 0.06,
-      bevelEnabled: true,
-      bevelThickness: 0.02,
-      bevelSize: 0.04,
-      bevelSegments: 1,
-    });
-    plateau.rotateX(-Math.PI / 2);
-
-    return { landGeo: land, plateauGeo: plateau };
+    // Normalize UVs across Turkey bounding box so hypsometric terrain texture maps pixel-accurately!
+    const posAttr = geo.attributes.position;
+    const uvAttr = geo.attributes.uv;
+    for (let i = 0; i < posAttr.count; i++) {
+      const px = posAttr.getX(i);
+      const pz = posAttr.getZ(i);
+      const u = THREE.MathUtils.clamp((px + 4.75) / 9.5, 0, 1);
+      const v = THREE.MathUtils.clamp(1 - (pz + 2.4) / 4.8, 0, 1);
+      uvAttr.setXY(i, u, v);
+    }
+    uvAttr.needsUpdate = true;
+    return geo;
   }, []);
+
+  // Stylized topographic relief peaks (Kaçkar, Ağrı/Erzurum, Erciyes, Taurus, Uludağ)
+  const mountainPeaks: { pos: [number, number]; r: number; h: number; snow?: boolean }[] = [
+    { pos: mapTo3D(88, 25), r: 0.42, h: 0.34, snow: true }, // Kaçkar / Ağrı
+    { pos: mapTo3D(78, 27), r: 0.34, h: 0.26 }, // Pontic ridge
+    { pos: mapTo3D(91, 44), r: 0.36, h: 0.3, snow: true }, // Eastern highlands
+    { pos: mapTo3D(58, 56), r: 0.3, h: 0.24, snow: true }, // Mt. Erciyes
+    { pos: mapTo3D(41, 74), r: 0.44, h: 0.24 }, // Taurus ridge
+    { pos: mapTo3D(24, 37), r: 0.26, h: 0.18 }, // Uludağ
+  ];
 
   return (
     <group>
-      <mesh geometry={landGeo} position={[0, -0.22, 0]} receiveShadow>
-        <meshStandardMaterial color="#EFE9DC" roughness={0.86} />
+      {/* Subtle Turquoise Coastal Shelf Ring */}
+      <mesh geometry={landGeo} position={[0, -0.24, 0]} scale={[1.015, 0.3, 1.025]}>
+        <meshStandardMaterial color="#B7D7D8" transparent opacity={0.55} roughness={0.4} />
       </mesh>
-      <mesh geometry={plateauGeo} position={[0, 0.01, 0]} receiveShadow>
-        <meshStandardMaterial color="#E5DEC9" roughness={0.92} />
+      {/* Main Hypsometric Topographic Anatolian Peninsula */}
+      <mesh geometry={landGeo} position={[0, -0.22, 0]} receiveShadow castShadow>
+        <meshStandardMaterial
+          map={terrain.map}
+          bumpMap={terrain.bumpMap}
+          bumpScale={0.06}
+          roughness={0.82}
+          metalness={0.04}
+        />
       </mesh>
+      {/* Sculpted Mountain Ridges */}
+      {mountainPeaks.map((m, idx) => (
+        <group key={idx} position={[m.pos[0], 0.04, m.pos[1]]}>
+          <mesh position={[0, m.h / 2, 0]} castShadow receiveShadow>
+            <coneGeometry args={[m.r, m.h, 7]} />
+            <meshStandardMaterial color="#B8A283" roughness={0.9} flatShading />
+          </mesh>
+          {m.snow && (
+            <mesh position={[0, m.h * 0.78, 0]}>
+              <coneGeometry args={[m.r * 0.34, m.h * 0.36, 7]} />
+              <meshStandardMaterial color="#F7F5EF" roughness={0.7} flatShading />
+            </mesh>
+          )}
+        </group>
+      ))}
     </group>
   );
 }
@@ -120,75 +176,55 @@ interface RouteTimeline {
   stopArrivalHours: Map<string, number>;
 }
 
-function DetailedMiniTruck({
-  truckType,
+/** Smooth Elevated 3D Highway Conduit Tube instead of skinny flat line */
+function HighwayRouteTube({
+  vertices,
   color,
-  stranded,
+  isEditing,
+  isOverTime,
 }: {
-  truckType: TruckTypeId;
+  vertices: [number, number, number][];
   color: string;
-  stranded: boolean;
+  isEditing: boolean;
+  isOverTime: boolean;
 }) {
-  const trailerLen = truckType === 'semi' ? 0.44 : truckType === 'big' ? 0.30 : 0.20;
-  const trailerH = truckType === 'semi' ? 0.19 : truckType === 'big' ? 0.17 : 0.14;
-  const bodyColor = stranded ? '#C23B32' : color;
+  const tubeGeo = useMemo(() => {
+    if (vertices.length < 2) return null;
+    const pts = vertices.map((v) => new THREE.Vector3(v[0], v[1], v[2]));
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.12);
+    return new THREE.TubeGeometry(curve, Math.max(24, vertices.length * 14), isEditing ? 0.036 : 0.024, 8, false);
+  }, [vertices, isEditing]);
 
+  if (!tubeGeo) return null;
+  const col = isOverTime ? '#C23B32' : color;
   return (
-    <group>
-      {/* Rear cargo box / trailer */}
-      <RoundedBox
-        args={[0.17, trailerH, trailerLen]}
-        radius={0.025}
-        position={[0, trailerH / 2 + 0.05, -0.06]}
-      >
-        <meshStandardMaterial
-          color={bodyColor}
-          roughness={0.38}
-          emissive={stranded ? '#C23B32' : '#000000'}
-          emissiveIntensity={stranded ? 0.45 : 0}
-        />
-      </RoundedBox>
-      {/* Front Cab */}
-      <RoundedBox
-        args={[0.15, 0.13, 0.12]}
-        radius={0.02}
-        position={[0, 0.115, trailerLen / 2 + 0.01]}
-      >
-        <meshStandardMaterial color="#FDFBF7" roughness={0.35} />
-      </RoundedBox>
-      {/* Windshield */}
-      <mesh position={[0, 0.135, trailerLen / 2 + 0.072]}>
-        <boxGeometry args={[0.12, 0.055, 0.01]} />
-        <meshStandardMaterial color="#1C1B18" roughness={0.2} />
-      </mesh>
-      {/* Wheels */}
-      {[-0.08, 0.08].map((wx) => (
-        <group key={wx}>
-          <mesh position={[wx, 0.035, trailerLen / 2 + 0.01]} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.035, 0.035, 0.025, 10]} />
-            <meshStandardMaterial color="#1C1B18" roughness={0.8} />
-          </mesh>
-          <mesh position={[wx, 0.035, -trailerLen / 2 + 0.02]} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.035, 0.035, 0.025, 10]} />
-            <meshStandardMaterial color="#1C1B18" roughness={0.8} />
-          </mesh>
-        </group>
-      ))}
-    </group>
+    <mesh geometry={tubeGeo} castShadow>
+      <meshStandardMaterial
+        color={col}
+        emissive={col}
+        emissiveIntensity={isEditing ? 0.38 : 0.16}
+        roughness={0.32}
+        metalness={0.25}
+        transparent
+        opacity={isEditing ? 0.96 : 0.75}
+      />
+    </mesh>
   );
 }
 
 function SimulatedTruckMarker({
   timeline,
   simHour,
+  paused,
 }: {
   timeline: RouteTimeline;
   simHour: number;
+  paused: boolean;
 }) {
   const { pos, rotY, stranded, completed } = useMemo(() => {
     const verts = timeline.vertices;
     if (verts.length < 2) {
-      return { pos: [0, 0.08, 0] as [number, number, number], rotY: 0, stranded: false, completed: true };
+      return { pos: [0, 0.1, 0] as [number, number, number], rotY: 0, stranded: false, completed: true };
     }
     const maxAllowedKm = GAME_CONFIG.logistics.maxRouteHours * timeline.speed;
     const rawKm = simHour * timeline.speed;
@@ -208,7 +244,7 @@ function SimulatedTruckMarker({
         const dx = b.pos[0] - a.pos[0];
         const dz = b.pos[2] - a.pos[2];
         return {
-          pos: [px, 0.14, pz] as [number, number, number],
+          pos: [px, 0.08, pz] as [number, number, number],
           rotY: Math.atan2(dx, dz),
           stranded: isStranded,
           completed: isCompleted,
@@ -218,18 +254,54 @@ function SimulatedTruckMarker({
     return { pos: verts[0].pos, rotY: 0, stranded: isStranded, completed: isCompleted };
   }, [timeline, simHour]);
 
+  const moving = !completed && !stranded && simHour > 0;
+
   return (
     <group position={pos} rotation={[0, rotY, 0]}>
-      <DetailedMiniTruck truckType={timeline.truckType} color={timeline.color} stranded={stranded} />
+      <RealisticVehicle
+        type={timeline.truckType}
+        color={timeline.color}
+        scale={0.34}
+        moving={moving}
+        stranded={stranded}
+        paused={paused}
+      />
+      {/* Subtle highway dust / exhaust trail behind moving trucks */}
+      {moving && (
+        <ParticlePlume
+          origin={[0, 0.14, -0.24]}
+          color="#EAE4D7"
+          count={6}
+          speed={1.2}
+          spread={0.09}
+          rise={0.18}
+          size={0.032}
+          opacity={0.42}
+          paused={paused}
+        />
+      )}
       {stranded && (
-        <Html position={[0, 0.42, 0]} center style={{ pointerEvents: 'none' }}>
-          <div className="px-1.5 py-0.5 rounded bg-[#C23B32] text-white text-[9px] font-mono font-bold whitespace-nowrap shadow">
-            40h LIMIT!
-          </div>
-        </Html>
+        <>
+          <BallisticSparks
+            origin={[0, 0.2, 0]}
+            color="#EF4444"
+            count={10}
+            cycleSeconds={1.0}
+            spreadVel={0.7}
+            upVel={1.2}
+            floorY={0.05}
+            size={0.03}
+            paused={paused}
+          />
+          <Html position={[0, 0.44, 0]} center style={{ pointerEvents: 'none' }}>
+            <div className="px-1.5 py-0.5 rounded bg-[#C23B32] text-white text-[9px] font-mono font-bold whitespace-nowrap shadow">
+              40h LIMIT!
+            </div>
+          </Html>
+        </>
       )}
       {completed && simHour > 1 && (
-        <Html position={[0, 0.36, 0]} center style={{ pointerEvents: 'none' }}>
+        <Html position={[0, 0.38, 0]} center style={{ pointerEvents: 'none' }}>
           <div className="px-1.5 py-0.5 rounded bg-[#1E7E4E] text-white text-[8px] font-mono font-semibold whitespace-nowrap shadow">
             Back at HQ ({timeline.routeHours}h)
           </div>
@@ -239,42 +311,100 @@ function SimulatedTruckMarker({
   );
 }
 
-function CourierParcelArc({
+/** 3PL Express Air-Freight Cargo Plane gliding along an elevated translucent flight arc */
+function ExpressAirCourierArc({
   start,
   end,
   simHour,
+  paused,
 }: {
   start: [number, number, number];
   end: [number, number, number];
   simHour: number;
+  paused: boolean;
 }) {
-  const mid: [number, number, number] = [
-    (start[0] + end[0]) / 2,
-    0.72,
-    (start[2] + end[2]) / 2,
-  ];
-  const t = Math.min(1, simHour / 18); // 3PL parcel arrives around hour 18
-  const x = (1 - t) * (1 - t) * start[0] + 2 * (1 - t) * t * mid[0] + t * t * end[0];
-  const y = (1 - t) * (1 - t) * start[1] + 2 * (1 - t) * t * mid[1] + t * t * end[1];
-  const z = (1 - t) * (1 - t) * start[2] + 2 * (1 - t) * t * mid[2] + t * t * end[2];
+  const { tubeGeo, planePos, planeRotY, inFlight } = useMemo(() => {
+    const p0 = new THREE.Vector3(...start);
+    const p2 = new THREE.Vector3(...end);
+    const mid = new THREE.Vector3(
+      (start[0] + end[0]) / 2,
+      0.92,
+      (start[2] + end[2]) / 2
+    );
+    const curve = new THREE.QuadraticBezierCurve3(p0, mid, p2);
+    const geo = new THREE.TubeGeometry(curve, 24, 0.015, 6, false);
+    const t = Math.min(1, simHour / 18);
+    const pt = curve.getPointAt(t);
+    const tan = curve.getTangentAt(t);
+    return {
+      tubeGeo: geo,
+      planePos: [pt.x, pt.y, pt.z] as [number, number, number],
+      planeRotY: Math.atan2(tan.x, tan.z),
+      inFlight: t > 0.01 && t < 0.99,
+    };
+  }, [start, end, simHour]);
 
   return (
     <group>
-      <Line
-        points={[start, mid, end]}
-        color="#64748B"
-        dashed
-        dashSize={0.18}
-        gapSize={0.12}
-        lineWidth={1.6}
-      />
-      {t < 1 && (
-        <mesh position={[x, y, z]}>
-          <boxGeometry args={[0.11, 0.11, 0.11]} />
-          <meshStandardMaterial color="#64748B" roughness={0.4} />
-        </mesh>
+      <mesh geometry={tubeGeo}>
+        <meshStandardMaterial
+          color="#64748B"
+          emissive="#94A3B8"
+          emissiveIntensity={0.28}
+          transparent
+          opacity={0.62}
+        />
+      </mesh>
+      {inFlight && (
+        <group position={planePos} rotation={[0, planeRotY, 0]}>
+          {/* Fuselage */}
+          <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <cylinderGeometry args={[0.032, 0.022, 0.24, 10]} />
+            <meshStandardMaterial color="#F7F5EF" metalness={0.45} roughness={0.25} />
+          </mesh>
+          {/* Swept Wings */}
+          <mesh position={[0, 0, 0.01]} castShadow>
+            <boxGeometry args={[0.28, 0.014, 0.07]} />
+            <meshStandardMaterial color="#475569" metalness={0.55} roughness={0.3} />
+          </mesh>
+          {/* Tail Fin */}
+          <mesh position={[0, 0.035, -0.095]}>
+            <boxGeometry args={[0.014, 0.06, 0.045]} />
+            <meshStandardMaterial color="#C84B24" roughness={0.35} />
+          </mesh>
+          <ParticlePlume
+            origin={[0, 0, -0.14]}
+            color="#FFFFFF"
+            count={6}
+            speed={1.4}
+            spread={0.04}
+            rise={0.04}
+            size={0.025}
+            opacity={0.5}
+            paused={paused}
+          />
+        </group>
       )}
     </group>
+  );
+}
+
+/** Expanding Emerald Pulse Halo when a city receives delivery */
+function DeliveryPulseRing({ paused }: { paused: boolean }) {
+  const ref = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    if (!ref.current || paused) return;
+    const u = (clock.getElapsedTime() * 0.9) % 1;
+    const s = 0.8 + u * 0.95;
+    ref.current.scale.set(s, s, 1);
+    const mat = ref.current.material as THREE.MeshBasicMaterial;
+    mat.opacity = (1 - u) * 0.65;
+  });
+  return (
+    <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}>
+      <ringGeometry args={[0.18, 0.26, 24]} />
+      <meshBasicMaterial color="#22C55E" transparent opacity={0.55} depthWrite={false} />
+    </mesh>
   );
 }
 
@@ -287,7 +417,6 @@ function ReplayClockDriver({
 }) {
   useFrame((_, delta) => {
     if (!active) return;
-    // 40 simulated hours in ~14 real seconds (~2.85h/sec)
     onTick(Math.min(delta, 0.1) * 2.85);
   });
   return null;
@@ -313,7 +442,7 @@ export default function AnatoliaMap3D({
   onToggleOutsource,
 }: AnatoliaMap3DProps) {
   const [hoveredCityId, setHoveredCityId] = useState<string | null>(null);
-  const [simHour, setSimHour] = useState<number>(14);
+  const [simHour, setSimHour] = useState<number>(15);
   const [playingReplay, setPlayingReplay] = useState<boolean>(true);
 
   const depot = GAME_CONFIG.logistics.depot;
@@ -333,7 +462,7 @@ export default function AnatoliaMap3D({
         if (route.stops.length === 0) return null;
         const color = TRUCK_PALETTE[rIdx % TRUCK_PALETTE.length];
         const vertices: RouteTimeline['vertices'] = [
-          { pos: [depX, 0.14, depZ], cumKm: 0 },
+          { pos: [depX, 0.12, depZ], cumKm: 0 },
         ];
         const stopArrivalHours = new Map<string, number>();
         let prevMapPt: { x: number; y: number } = depot;
@@ -344,12 +473,12 @@ export default function AnatoliaMap3D({
           if (!c) continue;
           cumKm += calculateDistance(prevMapPt, c);
           const [cx, cz] = mapTo3D(c.x, c.y);
-          vertices.push({ pos: [cx, 0.14, cz], cumKm, cityId: cid });
+          vertices.push({ pos: [cx, 0.12, cz], cumKm, cityId: cid });
           stopArrivalHours.set(cid, Math.round((cumKm / route.speed) * 10) / 10);
           prevMapPt = c;
         }
         cumKm += calculateDistance(prevMapPt, depot);
-        vertices.push({ pos: [depX, 0.14, depZ], cumKm });
+        vertices.push({ pos: [depX, 0.12, depZ], cumKm });
 
         return {
           truckId: route.truckId,
@@ -422,67 +551,96 @@ export default function AnatoliaMap3D({
       className="relative w-full h-full"
       onContextMenu={(e) => e.preventDefault()}
     >
-      <Canvas camera={{ position: [0.15, 5.7, 6.2], fov: 38 }} dpr={[1, 1.75]}>
-        <ambientLight intensity={0.86} />
-        <directionalLight position={[5, 9, 5]} intensity={1.08} />
-        <directionalLight position={[-5, 4, -4]} intensity={0.35} color="#FFF2D6" />
+      <Canvas
+        shadows
+        camera={{ position: [0.15, 5.5, 6.0], fov: 38 }}
+        dpr={[1, 2]}
+        gl={STUDIO_GL_CONFIG}
+      >
+        <StudioRig bg="#C7D7DC" contactY={-0.2} contactScale={16} fogNear={11} fogFar={22} />
 
         <ReplayClockDriver
           active={!paused && playingReplay && hasActiveDispatches}
           onTick={handleTick}
         />
 
-        {/* Muted warm coastal sea plane */}
-        <mesh position={[0, -0.23, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[16, 10]} />
-          <meshStandardMaterial color="#D8D3C6" roughness={0.95} />
-        </mesh>
+        {/* Animated Shimmering Mediterranean / Aegean / Black Sea */}
+        <AnimatedSeaSurface paused={paused} />
 
-        {/* Sculpted 3D Turkey Coastline & Anatolian Plateau */}
+        {/* Topographic Sculpted 3D Turkey Peninsula + Mountain Peaks */}
         <SculptedTurkeyLandmass />
 
-        {/* Gebze HQ Depot */}
+        {/* Architectural Gebze HQ Depot Tower with Rotating Beacon */}
         <group position={[depX, 0.04, depZ]}>
-          <RoundedBox args={[0.36, 0.52, 0.36]} radius={0.04} position={[0, 0.26, 0]}>
-            <meshStandardMaterial color="#1C1B18" roughness={0.4} />
+          <RoundedBox args={[0.38, 0.5, 0.38]} radius={0.04} position={[0, 0.25, 0]} castShadow receiveShadow>
+            <meshStandardMaterial color="#1C1B18" metalness={0.55} roughness={0.35} />
           </RoundedBox>
-          <mesh position={[0, 0.56, 0]}>
-            <cylinderGeometry args={[0.04, 0.04, 0.14, 8]} />
-            <meshStandardMaterial color="#C84B24" />
+          <mesh position={[0, 0.56, 0]} castShadow>
+            <cylinderGeometry args={[0.045, 0.055, 0.16, 12]} />
+            <meshStandardMaterial color="#C84B24" emissive="#C84B24" emissiveIntensity={0.85} />
           </mesh>
-          <Html position={[0, 0.78, 0]} center style={{ pointerEvents: 'none' }}>
+          <Html position={[0, 0.82, 0]} center style={{ pointerEvents: 'none' }}>
             <div className="px-1.5 py-0.5 rounded bg-[#1C1B18] text-[#FDFBF7] text-[9px] font-mono whitespace-nowrap shadow">
               HQ Gebze
             </div>
           </Html>
         </group>
 
-        {/* 20 Interactive City Demand Towers */}
+        {/* 20 Architectural City Demand Beacons with Spring Hover & Emerald Delivery Bursts */}
         {customers.map((city) => {
           if (city.demand <= 0) return null;
           const [cx, cz] = mapTo3D(city.x, city.y);
-          const height = Math.max(0.26, (city.demand / 300) * 1.1);
+          const height = Math.max(0.28, (city.demand / 300) * 1.05);
           const assigned = cityAssignment.get(city.id);
           const delivered =
             Boolean(assigned) &&
             assigned!.arrivalHour !== undefined &&
             assigned!.arrivalHour <= GAME_CONFIG.logistics.maxRouteHours &&
             simHour >= assigned!.arrivalHour;
-          const color = delivered ? '#1E7E4E' : assigned ? assigned.color : '#8C857A';
+          const justDelivered =
+            delivered &&
+            assigned!.arrivalHour !== undefined &&
+            simHour - assigned!.arrivalHour < 3.5;
+          const color = delivered ? '#1E7E4E' : assigned ? assigned.color : '#6B655D';
           const isHovered = hoveredCityId === city.id;
 
           return (
-            <group key={city.id} position={[cx, 0.04, cz]}>
-              {/* Delivery completion ground halo */}
-              {delivered && (
-                <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
-                  <ringGeometry args={[0.2, 0.29, 20]} />
-                  <meshStandardMaterial color="#1E7E4E" transparent opacity={0.65} />
-                </mesh>
+            <SpringLiftGroup
+              key={city.id}
+              position={[cx, 0.04, cz]}
+              targetY={isHovered ? 0.08 : 0}
+              targetScale={isHovered ? 1.08 : 1}
+              paused={paused}
+            >
+              {/* Expanding animated delivery halo */}
+              {delivered && <DeliveryPulseRing paused={paused} />}
+
+              {/* Celebration particles when delivery arrives! */}
+              {justDelivered && (
+                <BallisticSparks
+                  origin={[0, height + 0.05, 0]}
+                  color="#4CC38A"
+                  count={10}
+                  cycleSeconds={1.1}
+                  spreadVel={0.85}
+                  upVel={1.3}
+                  floorY={0.04}
+                  size={0.028}
+                  paused={paused}
+                />
               )}
 
+              {/* Stepped Metallic Base Pedestal */}
+              <mesh position={[0, 0.03, 0]} castShadow receiveShadow>
+                <cylinderGeometry args={[0.19, 0.22, 0.06, 16]} />
+                <meshStandardMaterial color="#2C2A26" metalness={0.62} roughness={0.38} />
+              </mesh>
+
+              {/* Interactive Clickable Architectural City Tower */}
               <mesh
-                position={[0, height / 2, 0]}
+                position={[0, height / 2 + 0.05, 0]}
+                castShadow
+                receiveShadow
                 onPointerOver={(e) => {
                   e.stopPropagation();
                   setHoveredCityId(city.id);
@@ -502,17 +660,29 @@ export default function AnatoliaMap3D({
                   onToggleOutsource?.(city.id);
                 }}
               >
-                <cylinderGeometry args={[0.15, 0.19, height, 14]} />
+                <cylinderGeometry args={[0.13, 0.165, height, 16]} />
                 <meshStandardMaterial
                   color={color}
-                  roughness={0.42}
+                  metalness={0.35}
+                  roughness={0.32}
                   emissive={delivered || isHovered ? color : assigned ? assigned.color : '#000000'}
-                  emissiveIntensity={isHovered ? 0.42 : delivered ? 0.25 : assigned ? 0.12 : 0}
+                  emissiveIntensity={isHovered ? 0.45 : delivered ? 0.3 : assigned ? 0.12 : 0}
+                />
+              </mesh>
+
+              {/* Glowing Glass Crown Cap */}
+              <mesh position={[0, height + 0.075, 0]}>
+                <cylinderGeometry args={[0.135, 0.135, 0.045, 16]} />
+                <meshStandardMaterial
+                  color="#FDFBF7"
+                  emissive={delivered ? '#4CC38A' : assigned ? assigned.color : '#FFFFFF'}
+                  emissiveIntensity={delivered ? 0.9 : 0.35}
+                  roughness={0.18}
                 />
               </mesh>
 
               {(isHovered || assigned) && (
-                <Html position={[0, height + 0.16, 0]} center style={{ pointerEvents: 'none' }}>
+                <Html position={[0, height + 0.24, 0]} center style={{ pointerEvents: 'none' }}>
                   {isHovered ? (
                     <div className="px-2 py-0.5 rounded bg-[#1C1B18]/94 text-[#FDFBF7] text-[10px] font-mono whitespace-nowrap shadow">
                       {city.name} · {city.demand}u
@@ -537,38 +707,38 @@ export default function AnatoliaMap3D({
                   )}
                 </Html>
               )}
-            </group>
+            </SpringLiftGroup>
           );
         })}
 
-        {/* Multi-Truck Route Lines & Time-Synced Detailed Miniature Trucks */}
+        {/* Multi-Truck 3D Highway Conduit Tubes & Detailed Time-Synced Trucks */}
         {routeTimelines.map((tl) => {
           const isEditing = tl.truckId === activeTruckId;
           return (
             <group key={tl.truckId}>
-              <Line
-                points={tl.vertices.map((v) => v.pos)}
-                color={tl.isOverTime ? '#C23B32' : tl.color}
-                lineWidth={isEditing ? 3.2 : 2}
-                transparent
-                opacity={isEditing ? 1 : 0.72}
+              <HighwayRouteTube
+                vertices={tl.vertices.map((v) => v.pos)}
+                color={tl.color}
+                isEditing={isEditing}
+                isOverTime={tl.isOverTime}
               />
-              <SimulatedTruckMarker timeline={tl} simHour={simHour} />
+              <SimulatedTruckMarker timeline={tl} simHour={simHour} paused={paused} />
             </group>
           );
         })}
 
-        {/* 3PL Outsourced Courier Arcs */}
+        {/* 3PL Express Air-Freight Cargo Plane Arcs */}
         {outsourcedCityIds.map((cid) => {
           const c = custMap.get(cid);
           if (!c) return null;
           const [cx, cz] = mapTo3D(c.x, c.y);
           return (
-            <CourierParcelArc
+            <ExpressAirCourierArc
               key={`3pl-${cid}`}
               start={[depX, 0.14, depZ]}
               end={[cx, 0.18, cz]}
               simHour={simHour}
+              paused={paused}
             />
           );
         })}
